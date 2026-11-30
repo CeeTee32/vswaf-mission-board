@@ -6,6 +6,8 @@ const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron')
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
+const { SimLink } = require('./sim');
+const sim = new SimLink();   // MSFS 2024 link (SimConnect)
 
 // ---- Settings saved on this computer (just "automatic updates on/off") ----
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -105,7 +107,23 @@ function handleCommand(url) {
     tagUserAgent();
   } else if (cmd === 'check') {
     if (app.isPackaged) checkNow(true);
+  } else if (cmd === 'sim-target') {
+    // The Your flight page tells us where the booked flight goes: ?k=<booking>&d=lat,lon&s=lat,lon
+    try {
+      const q = new URL(url).searchParams, pt = (v) => { const p = String(v || '').split(',').map(Number); return p.length === 2 && p.every(isFinite) ? p : null; };
+      sim.setTarget({ key: q.get('k') || '', dest: pt(q.get('d')), dep: pt(q.get('s')) });
+    } catch (e) {}
   }
+}
+
+// ---- MSFS 2024: send the latest flight state to the Your flight page once a second ----
+function pushSim() {
+  if (!win || win.isDestroyed()) return;
+  let host = '';
+  try { host = new URL(win.webContents.getURL()).hostname; } catch (e) {}
+  if (host !== 'script.google.com') return;
+  const js = 'window.__vswafSim && window.__vswafSim(' + JSON.stringify(sim.state()) + ')';
+  win.webContents.mainFrame.framesInSubtree.forEach((f) => { f.executeJavaScript(js).catch(() => {}); });
 }
 
 function createWindow() {
@@ -206,6 +224,8 @@ function createWindow() {
   loadBoard();
   watchUntilReady();
   checkForUpdates();
+  try { sim.start(); } catch (e) {}
+  setInterval(pushSim, 1000);
 }
 
 // ---- Settings page in the app talks to us here ----
@@ -226,6 +246,16 @@ function setupSettingsBridge() {
     autoUpdater.autoDownload = settings.autoUpdate && !process.env.PORTABLE_EXECUTABLE_DIR;
     autoUpdater.autoInstallOnAppQuit = settings.autoUpdate;
     return settings.autoUpdate;
+  });
+  // MSFS 2024: the Your flight page asks for the latest state once a second.
+  ipcMain.handle('vswaf:sim', (e) => {
+    if (!fromOurPage(e)) return null;
+    return sim.state();
+  });
+  ipcMain.handle('vswaf:sim-target', (e, t) => {
+    if (!fromOurPage(e)) return null;
+    sim.setTarget(t);
+    return true;
   });
   ipcMain.handle('vswaf:check', (e) => {
     if (!fromOurPage(e)) return null;

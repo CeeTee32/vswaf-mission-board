@@ -1,5 +1,10 @@
 function onEdit(e) {
   var r = e.range, sh = r.getSheet();
+  // Cargo Board: a mission ID was changed or cleared -> remove the old mission's bookings from the Pilot Log
+  if (sh.getName() === 'Cargo Board') {
+    if (r.getColumn() === 1 && r.getLastRow() >= 3) cleanPilotLog_(false);
+    return;
+  }
   if (sh.getName() !== 'Pilot Log') return;
   var top = Math.max(r.getRow(), 3), bottom = r.getLastRow();
   if (bottom < top) return;
@@ -46,7 +51,63 @@ function onEdit(e) {
 // Menu at the top of the sheet: Pilot Log > Add row
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pilot Log')
-    .addItem('Add row', 'addPilotLogRow').addToUi();
+    .addItem('Add row', 'addPilotLogRow')
+    .addItem('Clean up log (missions that no longer exist)', 'cleanPilotLogMenu')
+    .addItem('Clean up old flights (keep 20 per pilot)', 'trimLogMenu')
+    .addToUi();
+}
+
+function cleanPilotLogMenu() {
+  var n = cleanPilotLog_(true);
+  SpreadsheetApp.getUi().alert(n ? n + ' booking(s) removed for missions that are no longer on the Cargo Board.' : 'Nothing to clean up. Every booking belongs to a mission on the Cargo Board.');
+}
+
+function trimLogMenu() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var n = trimLog_(SpreadsheetApp.getActive());     // in WebApp.gs
+    SpreadsheetApp.getUi().alert(n ? n + ' old flight(s) removed. Their cargo and check dates are kept.' : 'Nothing to clean up. No pilot has more than 20 finished flights.');
+  } finally { lock.releaseLock(); }
+}
+
+// Removes Pilot Log bookings whose Cargo ID is no longer on the Cargo Board (FERRY and CUSTOM are always kept).
+// Only the fields pilots fill in are cleared (B, F–L, P–Q and the hidden Discord ID in T), so the formulas stay.
+function cleanPilotLog_(quiet) {
+  var ss = SpreadsheetApp.getActive();
+  var board = ss.getSheetByName('Cargo Board'), log = ss.getSheetByName('Pilot Log');
+  var bLast = board.getLastRow(), lLast = log.getLastRow();
+  if (lLast < 3) return 0;
+  var ids = {};
+  if (bLast >= 3) board.getRange(3, 1, bLast - 2, 1).getDisplayValues().forEach(function (r) { if (r[0]) ids[r[0].trim()] = true; });
+  var cargo = log.getRange(3, 2, lLast - 2, 1).getDisplayValues();
+  var removed = {}, n = 0;
+  for (var i = 0; i < cargo.length; i++) {
+    var id = String(cargo[i][0]).trim();
+    if (!id || id === 'FERRY' || id === 'CUSTOM' || ids[id]) continue;
+    var row = i + 3;
+    log.getRange(row, 2).clearContent();
+    log.getRange(row, 6, 1, 7).clearContent();   // F:L
+    log.getRange(row, 16, 1, 2).clearContent();  // P:Q
+    if (log.getMaxColumns() >= 20) log.getRange(row, 20).clearContent();
+    if (log.getMaxColumns() >= 21) log.getRange(row, 21, 1, Math.min(log.getMaxColumns(), 29) - 20).clearContent();   // U–AC: custom cargo, flight details, landing, stats mark
+    removed[id] = (removed[id] || 0) + 1; n++;
+  }
+  // Archived kg for missions that no longer exist
+  var ar = ss.getSheetByName('Archive');
+  if (ar && ar.getLastRow() >= 2) {
+    var arows = ar.getRange(2, 1, ar.getLastRow() - 1, 2).getValues();
+    var keep = arows.filter(function (r) { return r[0] && ids[String(r[0]).trim()]; });
+    if (keep.length !== arows.length) {
+      ar.getRange(2, 1, arows.length, 2).clearContent();
+      if (keep.length) ar.getRange(2, 1, keep.length, 2).setValues(keep);
+    }
+  }
+  if (n && !quiet) {
+    ss.toast(Object.keys(removed).map(function (k) { return k + ' (' + removed[k] + ')'; }).join(', '),
+      'Removed bookings for replaced missions', 8);
+  }
+  return n;
 }
 
 // Adds one new row at the bottom of the Pilot Log with the same formulas,

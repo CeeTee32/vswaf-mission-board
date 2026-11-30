@@ -1,0 +1,206 @@
+// vSWAF Mission Board – MSFS 2024 link (SimConnect).
+// Reads the user's aircraft once a second and works out the phase of flight, block times and the landing.
+// Nothing here ever stops the app: if the sim isn't running we just try again every 10 seconds.
+
+let SC = null;
+try { SC = require('node-simconnect'); } catch (e) { SC = null; }
+
+const PHASES = ['Parked', 'Taxi out', 'Departure', 'Climb', 'En route', 'Descent', 'Approach', 'Taxi in', 'On block'];
+const DEF = 1, REQ = 1;
+
+// Values we read, in this order.
+const VARS = [
+  ['PLANE LATITUDE', 'degrees', 'f'],
+  ['PLANE LONGITUDE', 'degrees', 'f'],
+  ['PLANE ALTITUDE', 'feet', 'f'],
+  ['PLANE ALT ABOVE GROUND', 'feet', 'f'],
+  ['GROUND VELOCITY', 'knots', 'f'],
+  ['VERTICAL SPEED', 'feet per minute', 'f'],
+  ['SIM ON GROUND', 'bool', 'i'],
+  ['BRAKE PARKING POSITION', 'bool', 'i'],
+  ['GENERAL ENG COMBUSTION:1', 'bool', 'i'],
+  ['GENERAL ENG COMBUSTION:2', 'bool', 'i'],
+  ['GENERAL ENG COMBUSTION:3', 'bool', 'i'],
+  ['GENERAL ENG COMBUSTION:4', 'bool', 'i'],
+  ['PLANE TOUCHDOWN NORMAL VELOCITY', 'feet per second', 'f'],
+  ['G FORCE', 'GForce', 'f'],
+  ['AIRSPEED MACH', 'mach', 'f'],
+  ['TITLE', null, 's'],
+  ['ATC ID', null, 's']
+];
+
+function nm(a, b) {
+  const r = Math.PI / 180, x = Math.sin((b[0] - a[0]) * r / 2), y = Math.sin((b[1] - a[1]) * r / 2);
+  return 3440 * 2 * Math.asin(Math.sqrt(x * x + Math.cos(a[0] * r) * Math.cos(b[0] * r) * y * y));
+}
+function zulu(d) { return d.toISOString().slice(11, 16).replace(':', ''); }   // "1412"
+
+function newFlight() {
+  return {
+    id: Date.now().toString(36), phase: 0, times: {}, label: '', landing: null,
+    offAt: null, airborneAt: null, landedAt: null, onAt: null, startPos: null, endPos: null,
+    maxAlt: 0, done: false
+  };
+}
+
+class SimLink {
+  constructor() {
+    this.connected = false; this.simName = ''; this.t = null; this.flight = newFlight(); this.last = null;
+    this.target = null; this.timers = {}; this.handle = null; this.started = false; this.error = SC ? '' : 'SimConnect module missing';
+    this.lastData = 0; this.touch = null;
+  }
+
+  start() {
+    if (this.started) return; this.started = true;
+    this.connect();
+    setInterval(() => { if (!this.connected) this.connect(); else if (Date.now() - this.lastData > 15000) this.drop(); }, 10000);
+  }
+
+  connect() {
+    if (!SC || this.connecting) return;
+    this.connecting = true;
+    SC.open('vSWAF Mission Board', SC.Protocol.KittyHawk).then(({ recvOpen, handle }) => {
+      this.connecting = false; this.handle = handle; this.connected = true; this.error = '';
+      this.simName = String((recvOpen && recvOpen.applicationName) || 'MSFS');
+      this.lastData = Date.now();
+      VARS.forEach(([name, unit, kind]) => {
+        const type = kind === 's' ? SC.SimConnectDataType.STRING256 : kind === 'i' ? SC.SimConnectDataType.INT32 : SC.SimConnectDataType.FLOAT64;
+        handle.addToDataDefinition(DEF, name, unit, type);
+      });
+      handle.requestDataOnSimObject(REQ, DEF, SC.SimConnectConstants.OBJECT_ID_USER, SC.SimConnectPeriod.SECOND);
+      handle.on('simObjectData', (d) => {
+        if (d.requestID !== REQ) return;
+        try {
+          const v = VARS.map(([, , kind]) => kind === 's' ? d.data.readString256() : kind === 'i' ? d.data.readInt32() : d.data.readFloat64());
+          this.lastData = Date.now();
+          this.update({
+            lat: v[0], lon: v[1], alt: v[2], agl: v[3], gs: v[4], vs: v[5], onGround: !!v[6], brake: !!v[7],
+            engines: !!(v[8] || v[9] || v[10] || v[11]), tdv: v[12], g: v[13], mach: v[14],
+            title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim()
+          });
+        } catch (e) { /* one bad sample is ignored */ }
+      });
+      handle.on('quit', () => this.drop());
+      handle.on('close', () => this.drop());
+      handle.on('error', () => this.drop());
+      handle.on('exception', () => {});
+    }).catch(() => { this.connecting = false; this.connected = false; });
+  }
+
+  drop() {
+    try { if (this.handle) this.handle.close(); } catch (e) {}
+    this.handle = null; this.connected = false; this.t = null; this.connecting = false;
+  }
+
+  // The page tells us where the booked flight goes, so Descent/Approach and the time left can use it.
+  setTarget(t) {
+    if (!t || typeof t !== 'object') { this.target = null; return; }
+    const ok = (p) => Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1]) ? [Number(p[0]), Number(p[1])] : null;
+    this.target = { key: String(t.key || '').slice(0, 300), dest: ok(t.dest), dep: ok(t.dep) };
+  }
+
+  // A condition must hold for `secs` seconds in a row before it counts.
+  held(name, cond, secs) {
+    if (!cond) { delete this.timers[name]; return false; }
+    if (!this.timers[name]) this.timers[name] = Date.now();
+    return Date.now() - this.timers[name] >= secs * 1000;
+  }
+
+  go(phase, now) {
+    const f = this.flight;
+    if (phase <= f.phase && phase !== 6) return;
+    f.phase = phase;
+    if (!f.times[phase]) f.times[phase] = now.toISOString();
+  }
+
+  update(t) {
+    const now = new Date(), f = this.flight, prev = this.t;
+    this.t = t;
+    if (!prev) {                                   // first sample after connecting: guess where we are
+      if (t.onGround) { if (t.gs > 3) this.go(1, now); }
+      else { f.airborneAt = now.toISOString(); this.go(t.agl > 3000 ? 4 : 3, now); }
+      return;
+    }
+    if (f.done) {                                  // on block: a new flight starts when we taxi again
+      if (t.onGround && this.held('newTaxi', t.gs > 3, 5)) { this.last = f; this.flight = newFlight(); this.timers = {}; this.update(t); }
+      return;
+    }
+    const dest = this.target && this.target.dest;
+    const dist = dest ? nm([t.lat, t.lon], dest) : null;
+    f.maxAlt = Math.max(f.maxAlt, t.alt);
+    f.label = '';
+
+    // On the ground before take-off
+    if (f.phase <= 1 && t.onGround) {
+      if (f.phase === 0 && this.held('taxi', t.gs > 3, 5)) {
+        this.go(1, now); f.offAt = now.toISOString(); f.startPos = [t.lat, t.lon];
+      }
+      return;
+    }
+    // Take-off
+    if (f.phase <= 1 && !t.onGround && this.held('air', true, 3)) {
+      if (!f.offAt) { f.offAt = now.toISOString(); f.startPos = f.startPos || [t.lat, t.lon]; }
+      f.airborneAt = now.toISOString(); this.go(2, now); return;
+    }
+
+    // Touchdown (first contact counts; bounces within 5 s are ignored)
+    if (!t.onGround) this.timers.lastAir = Date.now();
+    if (prev && !prev.onGround && t.onGround && f.phase >= 2 && f.airborneAt && Date.now() - Date.parse(f.airborneAt) > 30000) {
+      if (!this.touch || Date.now() - this.touch.at > 5000 || this.touch.lifted) {
+        const fps = Math.abs(t.tdv) > 0.01 ? t.tdv : (prev.vs / 60);
+        this.touch = { at: Date.now(), fpm: -Math.round(Math.abs(fps * 60)), g: t.g, lifted: false };
+        f.landing = { fpm: this.touch.fpm, g: Math.round(t.g * 100) / 100, at: now.toISOString() };
+        f.landedAt = now.toISOString();
+        this.go(6, now);
+      }
+    }
+    if (this.touch && Date.now() - this.touch.at < 4000 && f.landing) {            // highest G in the first seconds
+      f.landing.g = Math.round(Math.max(f.landing.g, t.g) * 100) / 100;
+    }
+    if (f.landedAt && !t.onGround && t.agl > 100) {                                // touch-and-go or go-around after touching
+      if (this.touch) this.touch.lifted = true;
+      f.landedAt = null; f.label = 'Go-around';
+    }
+
+    if (t.onGround && f.landedAt) {
+      if (f.phase < 7 && this.held('slow', t.gs < 40, 3)) this.go(7, now);
+      if (f.phase === 7 && this.held('block', t.gs < 1 && t.brake && !t.engines, 5)) {
+        this.go(8, now); f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.done = true;
+      }
+      return;
+    }
+    if (t.onGround) return;
+
+    // In the air
+    const near = dist !== null ? dist < (t.alt / 1000) * 3 + 40 : t.alt < f.maxAlt * 0.6;
+    if (f.phase === 2 && this.held('climb', t.agl > 3000, 5)) this.go(3, now);
+    if (f.phase === 3 && this.held('level', Math.abs(t.vs) < 500, 60) && (t.alt > 12000 || this.held('levelLow', Math.abs(t.vs) < 500, 180))) this.go(4, now);
+    if ((f.phase === 3 || f.phase === 4) && this.held('desc', t.vs < -500, 60) && near) this.go(5, now);
+    if (f.phase >= 2 && f.phase <= 5) {
+      const appr = dist !== null ? dist < 30 && t.vs < -200 : t.agl < 3000 && t.vs < -300 && f.phase >= 4;
+      if (this.held('appr', appr, 10)) this.go(6, now);
+    }
+    if (f.phase === 4 && Math.abs(t.vs) > 500) f.label = t.vs > 0 ? 'Step climb' : 'Step descent';
+    if (f.phase === 6 && t.vs > 1000 && t.agl < 3000) f.label = 'Go-around';
+  }
+
+  state() {
+    const f = this.flight, t = this.t;
+    return {
+      available: !!SC, connected: this.connected && !!t, simName: this.simName, error: this.error,
+      phases: PHASES, t: t ? Object.assign({}, t) : null,
+      flight: {
+        id: f.id, phase: f.phase, times: f.times, label: f.label, landing: f.landing,
+        offAt: f.offAt, airborneAt: f.airborneAt, landedAt: f.landedAt, onAt: f.onAt,
+        offBlock: f.offAt ? zulu(new Date(f.offAt)) : '', onBlock: f.onAt ? zulu(new Date(f.onAt)) : '',
+        startPos: f.startPos, endPos: f.endPos, done: f.done
+      },
+      last: this.last && this.last.done ? {
+        id: this.last.id, landing: this.last.landing, offBlock: zulu(new Date(this.last.offAt)), onBlock: zulu(new Date(this.last.onAt)),
+        onAt: this.last.onAt, startPos: this.last.startPos, endPos: this.last.endPos
+      } : null
+    };
+  }
+}
+
+module.exports = { SimLink, PHASES };

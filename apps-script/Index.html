@@ -3,7 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=Big+Shoulders+Display:wght@400;700&family=DM+Mono&family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root { --navy:#0B2545; --navy2:#13396B; --blue:#006AA7; --yellow:#FECC02; --ink:#12233A; --muted:#4A5D75; --line:#DCE4EE; --bg:#EEF2F7; }
   * { box-sizing: border-box; }
@@ -20,6 +20,13 @@
   .who b { color:#fff; font-size:14px; }
   .who button { all:unset; cursor:pointer; color:#FECC02; font-size:13px; text-decoration:underline; }
   .who button:focus-visible { outline:2px solid #FECC02; outline-offset:2px; }
+  .switch { position:relative; width:46px; height:26px; flex:none; }
+  .switch input { position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; }
+  .switch span { position:absolute; inset:0; border-radius:13px; background:#C5D0DE; transition:background .15s; pointer-events:none; }
+  .switch span::after { content:""; position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:transform .15s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .switch input:checked + span { background:#0B5CAD; }
+  .switch input:checked + span::after { transform:translateX(20px); }
+  .switch input:focus-visible + span { outline:2px solid #0B5CAD; outline-offset:2px; }
   .login { position:fixed; inset:0; background:#0B2545; display:flex; align-items:center; justify-content:center; padding:20px; z-index:60; }
   .login .box { background:#fff; border-radius:16px; padding:32px 30px; max-width:400px; width:100%; text-align:center; display:flex; flex-direction:column; align-items:center; gap:14px; }
   .login h1 { margin:0; }
@@ -62,8 +69,9 @@
   .p-PLANNED, .p-FULFILLED, .p-Planned { background:#C9302C; color:#fff; }
   .p-AIRBORNE, .p-Airborne { background:#CFE0F6; color:#0A3266; }
   .p-OVER-ALLOCATED { background:#8E1B17; color:#fff; }
+  .p-TRAINING { background:#E4E1F5; color:#3B2E7E; }
   .p-Completed { background:#DDF1D6; color:#245A14; }
-  .p-Cancelled, .p-FERRY, .p-ground { background:#E3EAF3; color:#24364F; }
+  .p-Cancelled, .p-FERRY, .p-CUSTOM, .p-ground { background:#E3EAF3; color:#24364F; }
   .detail { flex:1 1 300px; max-width:380px; padding:20px; display:flex; flex-direction:column; gap:14px; }
   .route { display:flex; align-items:center; gap:12px; background:#F3F6FA; border-radius:12px; padding:14px; }
   .route b { font-family:'Space Grotesk',sans-serif; font-size:22px; display:block; }
@@ -78,6 +86,9 @@
   .reg b { font-size:15px; }
   .fleetgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
   .ac { padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .ac .head { display:flex; flex-wrap:nowrap; justify-content:space-between; align-items:center; gap:8px; }
+  .ac .head > div { min-width:0; } .ac .head b { white-space:nowrap; } .ac .head .serial { font-size:12px; color:#5B6B80; white-space:nowrap; } .ac .head .pill { flex-shrink:0; }
+  .ac .next { margin-top:auto; }
   .ac .icao { font-family:'Space Grotesk',sans-serif; font-size:28px; font-weight:700; }
   .next { padding:10px 12px; border-radius:10px; background:#F3F6FA; display:flex; flex-direction:column; gap:2px; font-size:14px; font-weight:600; }
   .next.on { background:#FFF6CC; }
@@ -86,13 +97,196 @@
   .toast.ok { background:#1E6B34; } .toast.err { background:#A12622; }
   .hidden { display:none !important; }
   @media (min-width:701px) { .app { height:100vh; flex-wrap:nowrap; } main { min-height:0; } main { overflow-y:auto; } nav { overflow-y:auto; } }
+  /* Missions page: only the mission list scrolls; title, tiles, filters and details stay put. */
+  @media (min-width:701px) {
+    main:has(> #missions:not(.hidden)) { overflow:hidden; }
+    #missions:not(.hidden) { flex:1; min-height:0; display:flex; flex-direction:column; }
+    #mSplit { flex:1; min-height:0; flex-wrap:nowrap; align-items:stretch; }
+    #mCard { display:flex; flex-direction:column; min-height:0; }
+    #mCard .tablewrap { flex:1; min-height:0; overflow:auto; }
+    #mCard thead th { position:sticky; top:0; background:#fff; z-index:1; box-shadow:0 1px 0 #E3EAF3; }
+    #detail { align-self:flex-start; }
+  }
+  /* The mission details and booking summary stay in view while the list scrolls. */
+  @media (min-width:701px) { #detail, #bSummary { position:sticky; top:0; max-height:calc(100vh - 52px); overflow-y:auto; } }
   @media (max-width:700px) { form.book { grid-template-columns:1fr; } form.book .full { grid-column:auto; } main { padding:18px 14px; } nav { max-width:none; } }
+  /* ---- Phone layout (narrow screens only; the computer layout above is unchanged) ---- */
+  #menuBtn { display:none; }
+  @media (max-width:700px) {
+    .app { flex-direction:column; flex-wrap:nowrap; }
+    main, nav { width:100%; box-sizing:border-box; }
+    nav { position:sticky; top:0; z-index:40; flex:none; flex-direction:row; flex-wrap:wrap; align-items:center; padding:10px 14px; gap:4px; }
+    nav .brand { padding:0; } nav .brand svg { width:32px; height:32px; } nav .brand b { font-size:17px; }
+    #menuBtn { display:flex; margin-left:auto; font-size:22px; padding:8px 12px; color:#fff; }
+    nav > button[data-page], nav .who { display:none !important; flex-basis:100%; margin-top:0 !important; }
+    nav.open > button[data-page]:not(#adminNav.hidden), nav.open .who { display:flex !important; }
+    nav.open .who { flex-direction:row; flex-wrap:wrap; gap:6px 10px; padding-top:12px; border-top:1px solid rgba(255,255,255,.15); margin-top:6px !important; }
+    main { padding:16px 12px; gap:14px; }
+    h1 { font-size:23px; }
+    .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .chip { font-size:13px; padding:6px 10px; }
+    #search { width:100% !important; }
+    .top > .row { width:100%; flex-wrap:nowrap; }
+    #qBody { grid-template-columns:1fr !important; }
+    .qrow { grid-template-columns:1fr auto; }
+    .qrow > *:nth-child(2) { grid-column:1 / -1; order:3; }
+    .fleetgrid { grid-template-columns:1fr 1fr; gap:10px; }
+    .regs { grid-template-columns:1fr 1fr; }
+    table { font-size:13px; }
+    .modal { width:92vw; box-sizing:border-box; }
+    .btn { min-height:44px; }
+  }
   .reg.busy { border-color:#E0A3A0; background:#FDF1F0; }
   .reg.busy.on { border-color:#A12622; }
   .reg .clash { color:#A12622; font-weight:700; font-size:12px; }
+  .online { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:#EAF6EC; color:#1E5A2B; font-size:13px; font-weight:600; }
+  .online::before { content:''; width:8px; height:8px; border-radius:50%; background:#2E9E4A; }
+  .btn.danger { background:#fff; border:1px solid #E0A3A0; color:#A12622; }
+  .qpill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap; }
+  .q-ok { background:#DDF1D6; color:#245A14; } .q-soon { background:#FFE7A3; color:#5E4500; }
+  .q-expired, .q-never { background:#C9302C; color:#fff; }
+  .q-unrated { background:#E3E8EF; color:#4A5A70; }
+  .rtick { display:flex; align-items:center; gap:8px; white-space:nowrap; } .rtick input { width:18px; height:18px; margin:0; cursor:pointer; accent-color:#0B5CAD; }
+  .qrow { display:grid; grid-template-columns:1fr auto auto auto; gap:12px; align-items:center; border-top:1px solid #EDF1F6; padding-top:10px; }
+  .qhint { margin-top:6px; padding:8px 12px; border-radius:10px; font-size:13px; font-weight:600; display:flex; gap:10px; align-items:center; justify-content:space-between; }
+  .qhint.ok { background:#EAF6EC; color:#1E5A2B; } .qhint.soon { background:#FFF4D1; color:#5E4500; } .qhint.bad { background:#FDF1F0; color:#A12622; }
+  .linkbtn { all:unset; cursor:pointer; text-decoration:underline; font-weight:700; white-space:nowrap; }
+  .linkbtn:focus-visible { outline:2px solid #0B5CAD; }
+  .modal.blue { border-top-color:#0B5CAD; max-width:480px; } .modal.blue h2 { color:#0B2545; }
+  .modal .err { color:#A12622; font-size:14px; font-weight:600; }
+  .flink { color:#0B5CAD; font-weight:600; text-decoration:none; font-size:13px; } .flink:hover { text-decoration:underline; }
+  .bt { font-weight:600; white-space:nowrap; }
+  .site { font-size:12px; font-weight:600; white-space:nowrap; } .site.ok { color:#2E7D32; } .site.wait { color:#B26A00; }
   .modal-bg { position:fixed; inset:0; background:rgba(11,37,69,.45); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px; }
   .modal { background:#fff; border-radius:14px; max-width:420px; width:100%; padding:22px 24px; box-shadow:0 18px 48px rgba(0,0,0,.25); border-top:6px solid #A12622; display:flex; flex-direction:column; gap:10px; }
   .modal h2 { margin:0; color:#A12622; font-size:22px; }
+
+  /* ---- Your flight (MSFS 2024) and Stats: dark pages ---- */
+  main.darkpage { background:#081525; }
+  .hero { position:relative; overflow:hidden; border-radius:16px; background:radial-gradient(120% 140% at 0% 0%, #13406E 0%, #0B2340 45%, #071628 100%); border:1px solid #1B3554; color:#fff; font-family:'Instrument Sans',Inter,sans-serif; }
+  .hero .wm { position:absolute; right:-60px; top:-60px; width:340px; height:340px; opacity:.07; pointer-events:none; }
+  .hero .brandrow { display:flex; align-items:center; gap:18px; padding:24px 34px; position:relative; }
+  .hero .bigt { font-family:'Big Shoulders Display',sans-serif; font-weight:700; font-size:40px; letter-spacing:.06em; line-height:1; }
+  .hero .bigt span { color:#FECB00; }
+  .hero .subt { font-family:'Big Shoulders Display',sans-serif; font-size:15px; letter-spacing:.32em; color:#8BA2BF; margin-top:6px; text-transform:uppercase; }
+  .hero .live { margin-left:auto; display:flex; align-items:center; gap:8px; font-family:'DM Mono',monospace; font-size:13px; color:#6EE7B7; border:1px solid #1E5A44; background:#0B2A22; padding:6px 12px; border-radius:999px; white-space:nowrap; }
+  .hero .live i { width:8px; height:8px; border-radius:50%; background:#34D399; box-shadow:0 0 8px #34D399; }
+  .hero .live.off { color:#9FB3CC; border-color:#2A4466; background:#0E2238; } .hero .live.off i { background:#6B819E; box-shadow:none; }
+  .hero .gold { height:3px; background:linear-gradient(90deg,#FECB00,#FECB00 30%,transparent); }
+  .Dk { color:#EAF1FA; }
+  .Dk .k { font-size:12px; color:#7F97B5; font-weight:600; letter-spacing:.02em; } .Dk .s { font-size:12px; color:#5F7896; margin-top:2px; }
+  .Dk .v { font-family:'DM Mono',monospace; font-size:26px; color:#fff; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .Dk .apt { font-size:48px; font-weight:700; letter-spacing:-.02em; line-height:1; color:#fff; } .Dk .an { color:#8BA2BF; font-size:14px; margin-top:6px; }
+  .Dk .mid { flex:1; text-align:center; color:#8BA2BF; font-size:13px; min-width:0; }
+  .Dk .line { height:2px; background:repeating-linear-gradient(90deg,#2A4A70 0 6px,transparent 6px 12px); position:relative; margin:12px 0; }
+  .Dk .line b { position:absolute; left:0; top:0; height:2px; background:#FECB00; box-shadow:0 0 10px #FECB0088; }
+  .Dk .line .pl { position:absolute; top:50%; transform:translate(-50%,-50%); filter:drop-shadow(0 0 6px #FECB0088); line-height:0; }
+  .Dk .eta { margin-top:10px; font-size:13px; color:#8BA2BF; letter-spacing:.04em; font-weight:600; } .Dk .eta b { font:400 26px/1 'DM Mono',monospace; color:#FECB00; margin-right:4px; } .Dk .eta.dep b { color:#fff; }
+  .d2 .hdr { padding:28px 34px; display:flex; gap:40px; align-items:center; background:linear-gradient(180deg,#12304F,#0E2238); border-bottom:1px solid #1B3554; }
+  .d2 .tl { display:flex; padding:26px 34px 22px; } .d2 .tl > div { flex:1; position:relative; padding-top:20px; min-width:0; }
+  .d2 .tl > div::before { content:''; position:absolute; top:5px; left:0; right:0; height:2px; background:#1B3554; } .d2 .tl > div.d::before { background:#34D399; } .d2 .tl > div.n::before { background:linear-gradient(90deg,#FECB00 50%,#1B3554 50%); }
+  .d2 .tl > div::after { content:''; position:absolute; top:0; left:0; width:8px; height:8px; border-radius:50%; background:#0E2238; border:2px solid #2E4C70; } .d2 .tl > div.d::after { background:#34D399; border-color:#34D399; } .d2 .tl > div.n::after { background:#FECB00; border-color:#FECB00; box-shadow:0 0 0 5px #FECB0033; }
+  .d2 .tl .p { font-size:13px; font-weight:700; color:#4E6787; } .d2 .tl .d .p { color:#6EE7B7; } .d2 .tl .n .p { color:#FECB00; } .d2 .tl .t { font-family:'DM Mono',monospace; font-size:12px; color:#7F97B5; margin-top:3px; }
+  .d2 .grid { display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid #1B3554; } .d2 .grid > div { padding:18px 34px; border-right:1px solid #1B3554; border-bottom:1px solid #1B3554; min-width:0; } .d2 .grid > div:nth-child(4n) { border-right:0; }
+  .land { display:flex; align-items:center; gap:28px; padding:22px 34px; border-top:1px solid #1B3554; background:linear-gradient(90deg,#0F3A2B 0%,#0E2238 60%); overflow:hidden; }
+  .land.anim { animation:landIn .7s cubic-bezier(.2,.8,.2,1); }
+  @keyframes landIn { from { opacity:0; transform:translateY(60px); max-height:0; } to { opacity:1; transform:none; max-height:200px; } }
+  .land .k { font:700 12px/1.2 'Instrument Sans',sans-serif; letter-spacing:.08em; color:#8BA2BF; margin-bottom:8px; }
+  .land .big { font-family:'DM Mono',monospace; font-size:44px; color:#fff; line-height:1; } .land .big small { font-size:16px; color:#8BA2BF; margin-left:6px; }
+  .land .tag { font-family:'Big Shoulders Display',sans-serif; font-weight:700; letter-spacing:.2em; font-size:16px; color:#0A1A2E; background:#34D399; padding:6px 12px; border-radius:6px; display:inline-block; }
+  .land .scale { flex:1; max-width:420px; } .land .scale .bar { height:8px; border-radius:4px; background:linear-gradient(90deg,#34D399 0 25%,#A3E635 25% 50%,#FECB00 50% 75%,#F87171 75%); position:relative; }
+  .land .scale .bar i { position:absolute; top:-6px; width:4px; height:20px; margin-left:-2px; background:#fff; border-radius:2px; box-shadow:0 0 6px #fff; }
+  .land .scale .lbls { display:flex; justify-content:space-between; font-size:11px; color:#7F97B5; margin-top:6px; font-family:'DM Mono',monospace; }
+  .off2 { display:grid; grid-template-columns:1.3fr 1fr; border-top:1px solid #1B3554; }
+  .off2 > div { padding:26px 34px; } .off2 > div + div { border-left:1px solid #1B3554; }
+  .off2 h3 { margin:0 0 14px; font-family:'Big Shoulders Display',sans-serif; letter-spacing:.2em; font-size:15px; color:#8BA2BF; font-weight:700; }
+  .off2 .steps > div { display:flex; gap:12px; align-items:center; padding:9px 0; color:#C9D7E8; font-size:15px; border-bottom:1px solid #15304D; }
+  .off2 .steps b.n { width:24px; height:24px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; background:#15304D; color:#8BA2BF; flex:none; }
+  .off2 .steps .ok b.n { background:#123D2E; color:#6EE7B7; }
+  .off2 .last { display:grid; grid-template-columns:1fr 1fr; gap:14px 20px; }
+  .btnY { all:unset; cursor:pointer; display:inline-block; margin-top:18px; background:#FECB00; color:#0A1A2E; font-weight:700; padding:10px 18px; border-radius:10px; font-family:'Instrument Sans',sans-serif; }
+  .btnY:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .donebar { display:flex; align-items:center; gap:16px; padding:16px 34px; border-top:1px solid #1B3554; background:#0B2A22; color:#C9F5E2; font-size:15px; }
+  .donebar .btnY { margin:0 0 0 auto; }
+  .simdot { margin-left:auto; width:8px; height:8px; border-radius:50%; background:#6B819E; flex:none; } .simdot.on { background:#3FBF6A; box-shadow:0 0 0 3px rgba(63,191,106,.25); }
+  #liveNav { display:flex; align-items:center; gap:8px; } #liveNav.hidden { display:none; }
+  #simStat { display:flex; align-items:center; gap:8px; font-size:13px; color:#cfd9e8; padding:8px 12px; margin-top:10px; } #simStat.hidden { display:none; }
+  /* Stats */
+  .tog { display:flex; background:#0A1A2E; border:1px solid #2E4C70; border-radius:10px; padding:4px; font:700 13px/1 'Instrument Sans',sans-serif; letter-spacing:.06em; }
+  .tog button { all:unset; cursor:pointer; padding:9px 16px; border-radius:7px; color:#8BA2BF; } .tog button.on { background:#FECB00; color:#0A1A2E; } .tog button:focus-visible { outline:2px solid #fff; }
+  .tog.sm { font-size:11px; border-radius:8px; padding:3px; } .tog.sm button { padding:7px 12px; border-radius:6px; }
+  .st4 .v { font-size:32px; }
+  .st4 { display:grid; grid-template-columns:repeat(4,1fr); border-bottom:1px solid #1B3554; } .st4 > div { padding:22px 28px; border-right:1px solid #1B3554; min-width:0; } .st4 > div:last-child { border-right:0; }
+  .st2 { display:grid; grid-template-columns:1.35fr 1fr; } .st2 > div { padding:24px 34px; min-width:0; } .st2 > div + div { border-left:1px solid #1B3554; }
+  .bigN { font-family:'DM Mono',monospace; font-size:44px; line-height:1.1; color:#fff; } .bigN small { font-size:16px; color:#8BA2BF; margin-left:6px; }
+  .srow { display:flex; justify-content:space-between; gap:12px; padding:11px 0; border-bottom:1px solid #16304D; font-size:14px; color:#C9D6E6; } .srow b { font-family:'DM Mono',monospace; font-weight:400; color:#fff; text-align:right; }
+  .srow.me { background:linear-gradient(90deg,#FECB0014,transparent); } .srow.me span, .srow.me b { color:#FECB00; }
+  .bars { display:flex; gap:5px; border-top:1px solid #2E4C70; height:120px; } .bars > div { flex:1; display:flex; flex-direction:column; } .bars i { display:block; border-radius:0 0 3px 3px; opacity:.9; }
+  .legend { display:flex; gap:18px; margin-top:12px; font-size:12px; color:#8BA2BF; flex-wrap:wrap; } .legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; }
+  .dest { display:grid; grid-template-columns:56px 1fr 110px 140px 44px; gap:12px; align-items:center; padding:10px 0; border-bottom:1px solid #16304D; font-size:14px; color:#C9D6E6; }
+  .dest .m { font-family:'DM Mono',monospace; } .dest .bar { height:8px; border-radius:4px; background:#1B3554; overflow:hidden; } .dest .bar i { display:block; height:100%; }
+  .empty { color:#8BA2BF; font-size:14px; padding:8px 0; }
+  @media (max-width:1100px) { .d2 .grid, .st4 { grid-template-columns:repeat(2,1fr); } .d2 .grid > div:nth-child(2n) { border-right:0; } .st2, .off2 { grid-template-columns:1fr; } .st2 > div + div, .off2 > div + div { border-left:0; border-top:1px solid #1B3554; } .d2 .hdr { gap:20px; } .Dk .apt { font-size:36px; } }
+  @media (max-width:700px) { .hero .brandrow { flex-wrap:wrap; padding:18px; } .hero .bigt { font-size:28px; } .d2 .hdr { flex-direction:column; align-items:stretch; padding:18px; } .d2 .tl { overflow-x:auto; padding:18px; } .d2 .tl > div { min-width:70px; } .d2 .grid > div, .st4 > div, .st2 > div, .off2 > div { padding:14px 18px; } .land { flex-wrap:wrap; padding:18px; } .st4 .v, .Dk .v { font-size:20px; } .bigN { font-size:32px; } .dest { grid-template-columns:50px 1fr 44px; } .dest .w, .dest .bar { display:none; } }
+  /* Saab style (Settings): black and white */
+  body.saab main.darkpage { background:#050505; }
+  body.saab nav { background:#0d0d0d; } body.saab nav button.on { background:#262626; } body.saab .brand svg { display:none; }
+  body.saab #live, body.saab #stats { filter:grayscale(1) contrast(1.05); }
+  body.saab .hero { background:linear-gradient(180deg,#141414,#0a0a0a); border-color:#2a2a2a; } body.saab .hero .wm { display:none; }
+  body.saab .hero .gold { background:#e8e8e8; height:1px; } body.saab .hero .bigt { letter-spacing:.32em; }
+  body.saab .d2 .hdr { background:linear-gradient(180deg,#161616,#0e0e0e); border-color:#262626; }
+  body.saab .land { background:linear-gradient(90deg,#1c1c1c,#0e0e0e); }
+
+  /* ---- Dark blue everywhere (matches Your flight and Stats) ---- */
+  :root { --navy:#FFFFFF; --ink:#EAF1FA; --muted:#8BA2BF; --line:#1B3554; --bg:#081525; --blue:#0B5CAD; }
+  body { background:#081525; color:#EAF1FA; color-scheme:dark; }
+  main { background:#081525; }
+  nav { background:#0B1E36; border-right:1px solid #13294A; }
+  nav button.on { background:#16365C; }
+  h1 { font-family:'Big Shoulders Display','Space Grotesk',sans-serif; font-size:34px; letter-spacing:.05em; color:#fff; text-transform:uppercase; }
+  h2 { color:#fff; font-family:'Instrument Sans',Inter,sans-serif; }
+  .sub { color:#8BA2BF; }
+  .card { background:#0E2238; border-color:#1B3554; color:#EAF1FA; }
+  .tile small { color:#7F97B5; } .tile strong { font-family:'DM Mono',monospace; font-weight:400; color:#fff; }
+  .chip { background:#0E2238; border-color:#2E4C70; color:#C9D7E8; } .chip.on { background:#FECB00; border-color:#FECB00; color:#0A1A2E; }
+  input, select, textarea { background:#0A1A2E; border-color:#2E4C70; color:#fff; } input::placeholder { color:#5F7896; }
+  input:focus, select:focus { outline:2px solid #FECB00; outline-offset:0; border-color:#FECB00; }
+  .btn.primary { background:#FECB00; color:#0A1A2E; } .btn.yellow { background:#FECB00; color:#0A1A2E; }
+  .btn.ghost { background:transparent; border:1px solid #2E4C70; color:#C9D7E8; }
+  .btn.danger { background:transparent; border:1px solid #7A2A28; color:#F87171; }
+  th { color:#7F97B5; } td { border-top-color:#16304D; }
+  tr.click:hover { background:#12304F; } tr.sel { background:#2E2A0E !important; }
+  .id { color:#fff; }
+  .p-AVAILABLE, .p-Completed { background:#123D2E; color:#6EE7B7; }
+  .p-LOW { background:#3A3410; color:#FECB00; }
+  .p-PLANNED, .p-FULFILLED, .p-Planned { background:#5A1E1C; color:#FCA5A5; }
+  .p-AIRBORNE, .p-Airborne { background:#0F3A66; color:#9CC8F5; }
+  .p-TRAINING { background:#2A2552; color:#C4B8F5; }
+  .p-Cancelled, .p-FERRY, .p-CUSTOM, .p-ground { background:#1B3554; color:#C9D7E8; }
+  .route { background:#0A1A2E; } .label { color:#7F97B5; }
+  form.book label { color:#C9D7E8; }
+  .reg { background:#0A1A2E; border-color:#1B3554; color:#EAF1FA; } .reg.on { border-color:#FECB00; background:#12304F; }
+  .reg.busy { border-color:#7A2A28; background:#2A1414; } .reg.busy.on { border-color:#F87171; } .reg .clash { color:#F87171; }
+  .next { background:#0A1A2E; } .next.on { background:#2E2A0E; }
+  .ac .head .serial { color:#8BA2BF; }
+  @media (min-width:701px) { #mCard thead th { background:#0E2238; box-shadow:0 1px 0 #1B3554; } }
+  .q-ok { background:#123D2E; color:#6EE7B7; } .q-soon { background:#3A3410; color:#FECB00; } .q-expired, .q-never { background:#5A1E1C; color:#FCA5A5; } .q-unrated { background:#1B3554; color:#9FB3CC; }
+  .rtick input { accent-color:#FECB00; }
+  .qrow { border-top-color:#16304D; }
+  .qhint.ok { background:#123D2E; color:#6EE7B7; } .qhint.soon { background:#2E2A0E; color:#FECB00; } .qhint.bad { background:#2A1414; color:#F87171; }
+  .online { background:#123D2E; color:#6EE7B7; }
+  .modal-bg { background:rgba(3,10,20,.72); }
+  .modal { background:#0E2238; color:#EAF1FA; border:1px solid #1B3554; border-top:6px solid #F87171; } .modal h2 { color:#F87171; }
+  .modal.blue { border-top-color:#FECB00; } .modal.blue h2 { color:#fff; } .modal .err { color:#F87171; }
+  .flink { color:#7FB8F0; } .site.ok { color:#6EE7B7; } .site.wait { color:#FECB00; }
+  .switch span { background:#2E4C70; } .switch input:checked + span { background:#FECB00; }
+  .linkbtn:focus-visible { outline-color:#FECB00; }
+  .toast.ok { background:#1E6B34; }
+  /* Saab style: the same layout in black and white */
+  body.saab, body.saab main { background:#050505; }
+  body.saab main > section { filter:grayscale(1) contrast(1.05); }
+  body.saab .card { background:#121212; border-color:#262626; }
+  body.saab nav button.on { background:#262626; } body.saab nav { border-right-color:#1a1a1a; }
 </style>
 </head>
 <body>
@@ -110,14 +304,20 @@
   <nav aria-label="Main">
     <div class="brand">
       <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#FCD116"/><circle cx="20" cy="20" r="16.6" fill="#005B99"/><path d="M8.10 13.40 L11.00 15.30 L13.10 13.40 L15.20 15.30 L18.10 13.40 L16.50 19.70 L9.70 19.70 Z M21.90 13.40 L24.80 15.30 L26.90 13.40 L29.00 15.30 L31.90 13.40 L30.30 19.70 L23.50 19.70 Z M15.00 23.90 L17.90 25.80 L20.00 23.90 L22.10 25.80 L25.00 23.90 L23.40 30.20 L16.60 30.20 Z" fill="#FCD116"/></svg>
-      <div><b>vSWAF</b><span>Mission Board</span></div>
+      <div><b id="brandName">vSWAF</b><span id="brandSub">Mission Board</span></div>
     </div>
+    <button type="button" id="menuBtn" aria-label="Menu" aria-expanded="false">☰</button>
+    <button data-page="live" id="liveNav" class="hidden">Your flight <span class="simdot" id="simDot"></span></button>
     <button data-page="missions" class="on">Missions</button>
     <button data-page="book">Book mission</button>
     <button data-page="log">Pilot Log</button>
     <button data-page="fleet">Fleet &amp; Parking</button>
     <button data-page="stats">Stats</button>
-    <div class="who"><span>Logged in as</span><b id="whoName">–</b><button type="button" id="logoutBtn">Log out</button></div>
+    <button data-page="quals">Qualifications</button>
+    <button data-page="admin" id="adminNav" class="hidden" style="margin-top:auto">Admin</button>
+    <button data-page="settings" id="settingsNav" style="margin-top:auto">Settings</button>
+    <div id="simStat" class="hidden"><span class="simdot" id="simDot2" style="margin:0"></span><span id="simText">MSFS 2024 not running</span></div>
+    <div class="who" style="margin-top:0"><span>Logged in as</span><b id="whoName">–</b><button type="button" id="logoutBtn">Log out</button></div>
   </nav>
 
   <main>
@@ -137,9 +337,9 @@
         <div class="card tile"><small>Planned flights</small><strong id="tPlanned">–</strong></div>
         <div class="card tile"><small>Airborne now</small><strong id="tAir">–</strong></div>
       </div>
-      <div class="split" style="margin-top:18px">
-        <div class="card" style="flex:999 1 560px; min-width:0">
-          <div class="row" id="chips" style="padding:14px 16px; border-bottom:1px solid #E3EAF3"></div>
+      <div class="split" id="mSplit" style="margin-top:18px">
+        <div class="card" id="mCard" style="flex:999 1 560px; min-width:0">
+          <div class="row" id="chips" style="padding:14px 16px; border-bottom:1px solid #1B3554"></div>
           <div class="tablewrap">
             <table>
               <thead><tr><th>ID</th><th>Route</th><th>Cargo</th><th>Aircraft</th><th class="num">Remaining</th><th>Status</th></tr></thead>
@@ -157,14 +357,16 @@
       <div class="split" style="margin-top:18px">
         <form class="card book" id="bookForm">
           <div class="f full"><label for="bMission">Cargo ID</label><select id="bMission" required></select></div>
-          <div class="f"><label for="bPilot">Pilot (your Discord name)</label><input id="bPilot" readonly style="background:#F3F6FA"></div>
-          <div class="f"><label for="bCall">Callsign</label><input id="bCall" style="text-transform:uppercase" autocomplete="off"></div>
-          <div class="f full"><label for="bType">Aircraft type</label><select id="bType"></select></div>
+          <div class="f full hidden" id="descBox"><label for="bDesc">Cargo description <span class="muted" style="font-weight:400">· optional</span></label><input id="bDesc" maxlength="200" autocomplete="off" placeholder="e.g. 20 pallets of spare parts and 12 passengers"></div>
+          <div class="f"><label for="bPilot">Pilot</label><input id="bPilot" readonly style="background:#0A1A2E"></div>
+          <div class="f"><label for="bCall">Callsign</label><input id="bCall" style="text-transform:uppercase" autocomplete="off" aria-required="true"></div>
+          <div class="f full"><label for="bType">Aircraft type <span class="muted" id="bTypeFit" style="font-weight:400"></span></label><div id="bQual" class="hidden"></div><select id="bType"></select></div>
           <div class="f full"><span class="label" id="regLabel">Registration</span><div class="regs" id="bRegs"></div></div>
           <div class="f"><label for="bDate">Mission date</label><input id="bDate" type="date" required></div>
-          <div class="f"><label for="bWin">Book b/w (Zulu)</label><input id="bWin" placeholder="e.g. 1400-1630Z"></div>
-          <div class="f" id="qtyBox"><label for="bQty">Qty taken (kg)</label>
-            <div class="row" style="flex-wrap:nowrap"><input id="bQty" type="number" min="1" step="1" style="flex:1"><button type="button" class="btn ghost" id="bAll" style="white-space:nowrap">Take all</button></div></div>
+          <div class="f"><label for="bWin">Book b/w (Zulu)</label><input id="bWin" placeholder="1400-1630" inputmode="numeric" maxlength="9" autocomplete="off"></div>
+          <div class="f" id="qtyBox"><label for="bQty" id="qtyLabel">Qty taken (kg)</label>
+            <div class="row" style="flex-wrap:nowrap"><input id="bQty" type="number" min="1" step="1" style="flex:1"><button type="button" class="btn ghost" id="bAll" style="white-space:nowrap">Take all</button></div>
+            <div id="heavyNote" class="qhint soon hidden">⚠ Heavy load – check your MTOW</div></div>
           <div class="f"><label for="bStatus">Status</label><select id="bStatus"><option>Planned</option><option>Airborne</option><option>Completed</option><option>Cancelled</option></select></div>
           <div class="f" id="ferryBox"><label for="bFerry" id="ferryLabel">Ferried ICAO</label><input id="bFerry" maxlength="4" placeholder="ENGM" style="text-transform:uppercase"></div>
           <div class="full row" style="justify-content:flex-end">
@@ -188,31 +390,55 @@
       </div>
       <div class="card tablewrap" style="margin-top:18px">
         <table>
-          <thead><tr><th>Delivery</th><th>Pilot</th><th>Aircraft</th><th>Date / window</th><th class="num">Qty taken</th><th class="num">Available / left</th><th>Check</th><th>Status</th><th>Ferried ICAO</th><th></th></tr></thead>
+          <thead><tr><th>Delivery</th><th>Callsign</th><th>Aircraft</th><th>Date / window</th><th class="num">Qty taken</th><th class="num">Available / left</th><th>Check</th><th>Flight</th><th>Status</th><th></th></tr></thead>
           <tbody id="lBody"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- Fleet -->
-    <section id="stats" class="hidden">
-      <div><h1>Stats</h1><div class="sub">Live totals from the Cargo Board and the Pilot Log.</div></div>
-      <div class="card" style="margin-top:18px;padding:18px 20px;display:flex;flex-direction:column;gap:10px">
-        <div class="row" style="justify-content:space-between"><b>Cargo progress</b><b id="sPct">0%</b></div>
-        <div style="height:12px;border-radius:6px;background:#E3EAF3;overflow:hidden" role="img" id="sBarWrap"><div id="sBar" style="height:100%;width:0;background:#0B5CAD"></div></div>
-        <div class="muted" id="sBarText"></div>
+    <!-- Your flight (MSFS 2024, desktop app) -->
+    <section id="live" class="hidden"></section>
+
+    <!-- Stats -->
+    <section id="stats" class="hidden"></section>
+
+    <section id="quals" class="hidden">
+      <div><h1>Qualifications</h1><div class="sub" id="qNote"></div></div>
+      <div id="qBody" class="fleetgrid" style="margin-top:18px;grid-template-columns:repeat(auto-fill,minmax(420px,1fr))"></div>
+    </section>
+
+    <section id="admin" class="hidden">
+      <div class="top">
+        <div><h1>Admin</h1><div class="sub">Only admins see this page. Edit or remove any pilot's booking.</div></div>
       </div>
-      <h2 style="margin:22px 0 10px">Cargo</h2>
-      <div class="tiles" id="sCargo"></div>
-      <h2 style="margin:22px 0 10px">Bookings</h2>
-      <div class="tiles" id="sBook"></div>
-      <h2 style="margin:22px 0 10px">Missions by destination</h2>
-      <div class="card tablewrap">
+      <div class="card" style="margin-top:18px;padding:18px 20px;display:flex;flex-direction:column;gap:12px">
+        <div class="row" style="justify-content:space-between"><b>Online now</b><span class="muted" id="aOnlineCount"></span></div>
+        <div class="row" id="aOnline" style="gap:8px"></div>
+        <div class="muted" id="aRecent"></div>
+      </div>
+      <h2 style="margin:22px 0 4px">Pilot qualifications</h2>
+      <div class="muted" style="margin-bottom:10px">Tick an aircraft type when the pilot has finished its training. That day all its checks count as done: 90-day checks for 90 days, 180-day checks for 180 days.</div>
+      <div class="card tablewrap"><table id="aQual"></table></div>
+      <div class="row" style="justify-content:space-between;margin-top:22px">
+        <h2 style="margin:0">All bookings</h2>
+        <div class="row">
+          <button class="chip on" data-af="all" type="button">All</button>
+          <button class="chip" data-af="active" type="button">Planned &amp; airborne</button>
+          <button class="chip" data-af="Completed" type="button">Completed</button>
+          <button class="chip" data-af="Cancelled" type="button">Cancelled</button>
+        </div>
+      </div>
+      <div class="card tablewrap" style="margin-top:12px">
         <table>
-          <thead><tr><th>Destination ICAO</th><th>Airfield</th><th class="num">Missions</th><th class="num">Total weight</th><th class="num">Remaining</th><th style="width:22%">Booked</th></tr></thead>
-          <tbody id="sDest"></tbody>
+          <thead><tr><th>Delivery</th><th>Pilot</th><th>Callsign</th><th>Aircraft</th><th>Date / window</th><th class="num">Qty taken</th><th>Status</th><th>Website</th><th></th></tr></thead>
+          <tbody id="aBody"></tbody>
         </table>
       </div>
+    </section>
+
+    <section id="settings" class="hidden">
+      <div><h1>Settings</h1><div class="sub">These settings are saved on this computer.</div></div>
+      <div class="card" style="margin-top:18px;padding:20px 22px;max-width:620px;display:flex;flex-direction:column;gap:18px" id="setBox"></div>
     </section>
 
     <section id="fleet" class="hidden">
@@ -240,7 +466,11 @@ function el(tag, attrs, kids) {
 function $(id) { return document.getElementById(id); }
 function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
 function pill(s) { return el('span', { cls: 'pill p-' + (s || 'ground').replace(/\s/g, ''), text: s || 'On ground' }); }
-function group(id) { return id === 'FERRY' ? 'Ferry' : id.slice(0, 3) === 'HKP' ? 'HKP' : id.slice(0, 3) === 'STS' ? 'STS' : 'MSN'; }
+function isCheck(id) { return /^CHK-/i.test(String(id || '')); }
+function isTraining(id) { return /^TRN-/i.test(String(id || '')); }
+function isFree(id) { return id === 'FERRY' || id === 'CUSTOM'; }   // fly anywhere, no payload
+function noCargo(id) { return isFree(id) || isCheck(id) || isTraining(id); }
+function group(id) { return id === 'FERRY' ? 'Ferry' : id === 'CUSTOM' ? 'Custom' : isCheck(id) ? 'CHK' : isTraining(id) ? 'Training' : id.slice(0, 3) === 'HKP' ? 'HKP' : id.slice(0, 3) === 'VIP' ? 'VIP' : 'MSN'; }
 function toast(msg, ok) {
   var t = el('div', { cls: 'toast ' + (ok ? 'ok' : 'err'), text: msg, role: 'status' });
   document.body.appendChild(t); setTimeout(function () { t.remove(); }, 5000);
@@ -284,44 +514,58 @@ function refresh() {
   if (!TOKEN) return;
   api('getData', [], got);
 }
-function got(d) { DATA = d; showApp(); $('whoName').textContent = d.me.name; render(); }
+function got(d) {
+  DATA = d; showApp(); $('whoName').textContent = d.me.name;
+  var admin = !!(d.me && d.me.admin);
+  $('adminNav').classList.toggle('hidden', !admin);
+  $('settingsNav').style.marginTop = admin ? '0' : 'auto';
+  if (!admin && page === 'admin') page = 'missions';
+  simNav();
+  render();
+}
 
 // ---- navigation ----
 function show(p) {
   page = p;
-  ['missions', 'book', 'log', 'fleet', 'stats'].forEach(function (s) { $(s).classList.toggle('hidden', s !== p); });
+  ['live', 'missions', 'book', 'log', 'fleet', 'stats', 'quals', 'admin', 'settings'].forEach(function (s) { $(s).classList.toggle('hidden', s !== p); });
+  document.querySelector('main').classList.toggle('darkpage', p === 'live' || p === 'stats');
   document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.page === p); });
   render();
 }
 
 function render() {
   if (!DATA) return;
+  if (page === 'live') renderLive();
   if (page === 'missions') renderMissions();
   if (page === 'book') renderBook();
   if (page === 'log') renderLog();
   if (page === 'fleet') renderFleet();
   if (page === 'stats') renderStats();
+  if (page === 'settings') renderSettings();
+  if (page === 'admin') renderAdmin();
+  if (page === 'quals') renderQuals();
 }
 
 // ---- missions ----
 function renderMissions() {
-  var ms = DATA.missions.filter(function (m) { return m.id !== 'FERRY'; });
-  var cnt = { All: ms.length, MSN: 0, Airdrops: 0, HKP: 0, STS: 0 };
+  var all = DATA.missions.filter(function (m) { return !isFree(m.id) && !isCheck(m.id); });   // cargo + training
+  var ms = all.filter(function (m) { return !isTraining(m.id); });
+  var cnt = { All: all.length, MSN: 0, Airdrops: 0, HKP: 0, VIP: 0, Training: all.length - ms.length };
   ms.forEach(function (m) { var g = group(m.id); if (m.dst === 'ZZZZ' && g === 'MSN') cnt.Airdrops++; else cnt[g]++; });
   $('tMissions').textContent = ms.length;
-  $('tMix').textContent = cnt.MSN + ' MSN · ' + cnt.Airdrops + ' airdrops · ' + cnt.HKP + ' HKP · ' + cnt.STS + ' STS';
+  $('tMix').textContent = cnt.MSN + ' MSN · ' + cnt.Airdrops + ' airdrops · ' + cnt.HKP + ' HKP · ' + cnt.VIP + ' VIP · ' + cnt.Training + ' training';
   $('tOpen').textContent = ms.filter(function (m) { return m.status === 'AVAILABLE' || m.status === 'LOW'; }).length;
   $('tPlanned').textContent = DATA.log.filter(function (l) { return l.status === 'Planned'; }).length;
   $('tAir').textContent = DATA.log.filter(function (l) { return l.status === 'Airborne'; }).length;
 
   var chips = $('chips'); chips.innerHTML = '';
-  ['All', 'MSN', 'Airdrops', 'HKP', 'STS'].forEach(function (k) {
+  ['All', 'MSN', 'Airdrops', 'HKP', 'VIP', 'Training'].forEach(function (k) {
     chips.appendChild(el('button', { type: 'button', cls: 'chip' + (filter === k ? ' on' : ''), text: k + ' · ' + cnt[k], onclick: function () { filter = k; renderMissions(); } }));
   });
 
   var q = $('search').value.trim().toLowerCase();
   var body = $('mBody'); body.innerHTML = '';
-  ms.filter(function (m) {
+  all.filter(function (m) {
     var g = (m.dst === 'ZZZZ' && group(m.id) === 'MSN') ? 'Airdrops' : group(m.id);
     if (filter !== 'All' && g !== filter) return false;
     return !q || [m.id, m.dep, m.dst, m.depName, m.dstName, m.cargo, m.aircraft].join(' ').toLowerCase().indexOf(q) >= 0;
@@ -331,7 +575,7 @@ function renderMissions() {
       el('td', {}, [el('div', { text: m.dep + ' → ' + m.dst, style: 'font-weight:600; white-space:nowrap' }), el('div', { cls: 'muted', text: m.dstName })]),
       el('td', { text: m.cargo }),
       el('td', { text: m.aircraft }),
-      el('td', { cls: 'num', text: fmt(m.remaining) + ' kg' }),
+      el('td', { cls: 'num', text: isTraining(m.id) ? '–' : fmt(m.remaining) + ' kg' }),
       el('td', {}, [pill(m.status)])
     ]));
   });
@@ -344,14 +588,15 @@ function renderDetail() {
   var m = DATA.missions.filter(function (x) { return x.id === picked; })[0];
   if (!m) { d.appendChild(el('span', { cls: 'muted', text: 'Pick a mission to see it here.' })); return; }
   var bookings = DATA.log.filter(function (l) { return l.cargoId === m.id && l.status !== 'Cancelled'; });
-  d.appendChild(el('div', { cls: 'row', style: 'justify-content:space-between' }, [el('b', { text: m.id, style: "font-family:'Space Grotesk',sans-serif;font-size:22px;color:#0B2545" }), pill(m.status)]));
+  d.appendChild(el('div', { cls: 'row', style: 'justify-content:space-between' }, [el('b', { text: m.id, style: "font-family:'Space Grotesk',sans-serif;font-size:22px;color:#fff" }), pill(m.status)]));
   d.appendChild(el('div', { cls: 'route' }, [
     el('div', { style: 'flex:1' }, [el('b', { text: m.dep }), el('span', { cls: 'muted', text: m.depName })]),
     el('span', { text: '→', 'aria-hidden': 'true' }),
     el('div', { style: 'flex:1; text-align:right' }, [el('b', { text: m.dst }), el('span', { cls: 'muted', text: m.dstName })])
   ]));
-  d.appendChild(el('div', {}, [el('div', { cls: 'label', text: 'Cargo' }), el('div', { text: m.cargo })]));
-  d.appendChild(el('div', { cls: 'row', style: 'gap:24px' }, [
+  d.appendChild(el('div', {}, [el('div', { cls: 'label', text: isTraining(m.id) ? 'Briefing' : 'Cargo' }), el('div', { text: m.cargo })]));
+  if (isTraining(m.id)) d.appendChild(el('div', { cls: 'muted', text: 'Training mission – no cargo. Fly it as often as you like.' }));
+  else d.appendChild(el('div', { cls: 'row', style: 'gap:24px' }, [
     el('div', {}, [el('div', { cls: 'label', text: 'Weight' }), el('b', { text: fmt(m.weight) + ' kg' })]),
     el('div', {}, [el('div', { cls: 'label', text: 'Remaining' }), el('b', { text: fmt(m.remaining) + ' kg' })])
   ]));
@@ -361,16 +606,16 @@ function renderDetail() {
       return el('div', { style: 'font-size:14px;margin-top:4px', text: b.pilot + ' · ' + b.reg + ' · ' + b.date + (b.window ? ' ' + b.window : '') + ' · ' + b.status });
     }))));
   }
-  if (m.remaining > 0) d.appendChild(el('button', { type: 'button', cls: 'btn yellow', text: 'Book this mission', onclick: function () { resetForm(); $('bMission').dataset.want = m.id; show('book'); } }));
+  if (m.remaining > 0 || isTraining(m.id)) d.appendChild(el('button', { type: 'button', cls: 'btn yellow', text: 'Book this mission', onclick: function () { resetForm(); $('bMission').dataset.want = m.id; show('book'); } }));
 }
 
 // ---- book ----
 function renderBook() {
   var sel = $('bMission'), want = sel.dataset.want || sel.value || 'FERRY';
   sel.innerHTML = '';
-  DATA.missions.slice().sort(function (a, b) { return a.id === 'FERRY' ? -1 : b.id === 'FERRY' ? 1 : 0; }).forEach(function (m) {
-    if (m.id !== 'FERRY' && m.remaining <= 0 && !(editing() && editing().cargoId === m.id)) return;
-    var label = m.id === 'FERRY' ? 'FERRY · no payload' : m.id + ' · ' + m.dep + ' → ' + m.dst + ' ' + m.dstName + ' · ' + fmt(room(m)) + ' of ' + fmt(m.weight) + ' kg left';
+  DATA.missions.slice().sort(function (a, b) { var r = function (x) { return x.id === 'FERRY' ? 0 : x.id === 'CUSTOM' ? 1 : 2; }; return r(a) - r(b); }).forEach(function (m) {
+    if (!noCargo(m.id) && m.remaining <= 0 && !(editing() && editing().cargoId === m.id)) return;
+    var label = m.id === 'FERRY' ? 'FERRY · no payload' : m.id === 'CUSTOM' ? 'CUSTOM · fly anywhere, your own weight' : isCheck(m.id) ? m.id + ' · ' + m.aircraft + ' check · ' + checkName(m.id) : isTraining(m.id) ? m.id + ' · training · ' + m.dep + ' → ' + (m.dst === 'ZZZZ' ? m.dstName : m.dst + ' ' + m.dstName) : m.id + ' · ' + m.dep + ' → ' + m.dst + ' ' + m.dstName + ' · ' + fmt(room(m)) + ' of ' + fmt(m.weight) + ' kg left';
     sel.appendChild(el('option', { value: m.id, text: label }));
   });
   sel.value = want; if (!sel.value) sel.value = 'FERRY';
@@ -390,24 +635,114 @@ function renderBook() {
   bookChanged();
 }
 
+// Does this aircraft type fit the mission? "C-130" matches "Tp 84 (C-130)", "Tp 102" matches "Tp 102 (Gulfstream)".
+function norm(t) { return String(t || '').toLowerCase().replace(/[\s-]/g, ''); }
+function fitsType(aircraft, type) {
+  var list = String(aircraft || '').split(',').map(norm).filter(Boolean);
+  if (!list.length || list.indexOf('any') >= 0) return true;
+  var t = norm(type), inner = (t.match(/\(([^)]*)\)/) || [])[1] || '', base = t.replace(/\(.*\)/, '');
+  return list.some(function (a) { return a === t || a === base || a === inner; });
+}
+// Grey out aircraft types that don't fit the chosen mission.
+function updateTypeOptions(m) {
+  var tSel = $('bType'), firstOk = '';
+  Array.prototype.forEach.call(tSel.options, function (o) {
+    var ok = !m || fitsType(m.aircraft, o.value);
+    o.disabled = !ok;
+    if (ok && !firstOk) firstOk = o.value;
+  });
+  var cur = tSel.options[tSel.selectedIndex];
+  if ((!cur || cur.disabled) && firstOk) { tSel.value = firstOk; bReg = ''; }
+}
+
+// ---- Heavy load: cargo near max payload, or cargo + fuel for the distance over MTOW (rough numbers per type) ----
+var MAX_PAYLOAD = { 'C-17': 77500, 'Tp 84 (C-130)': 19000, 'A330 MRTT': 45000, 'Tp 100 (Saab 340)': 3400, 'Tp 102 (Gulfstream)': 2700,
+  'Tp 106 (Global 6500)': 2700, 'Hkp 14': 2500, 'Hkp 15': 1400, 'Hkp 16': 4000 };
+// [empty weight kg, MTOW kg, fuel burn kg/h, cruise kt]
+var PERF = { 'C-17': [128100, 265350, 10000, 450], 'Tp 84 (C-130)': [34400, 70300, 2400, 290], 'A330 MRTT': [125000, 233000, 5800, 470],
+  'Tp 100 (Saab 340)': [8140, 13155, 500, 250], 'Tp 102 (Gulfstream)': [19600, 33840, 1600, 460], 'Tp 106 (Global 6500)': [23000, 45132, 1700, 470] };
+var APT = {
+  BGSF: [67.017, -50.689], BGTL: [76.531, -68.703], BIKF: [63.985, -22.606], BKPR: [42.573, 21.036], CYOW: [45.323, -75.669],
+  EBMB: [50.901, 4.484], EDDB: [52.362, 13.501], EDDH: [53.630, 9.988], EGPH: [55.950, -3.373], LBSF: [42.695, 23.406], LFST: [48.538, 7.628], LIML: [45.445, 9.277], LZIB: [48.170, 17.213],
+  EDDM: [48.354, 11.786], EDDS: [48.690, 9.222], EETN: [59.413, 24.833],
+  EFHK: [60.317, 24.963], EFRO: [66.565, 25.830], EFTP: [61.414, 23.604], EFTU: [60.514, 22.263], EGPK: [55.509, -4.587],
+  EGSC: [52.205, 0.175], EGVA: [51.682, -1.790], EGWU: [51.553, -0.418], EHAM: [52.309, 4.764], EHEH: [51.450, 5.374],
+  EHGR: [51.567, 4.932], EHLW: [53.229, 5.761], EIDW: [53.421, -6.270], EKCH: [55.618, 12.656], EKKA: [56.297, 9.125],
+  EKRN: [55.063, 14.760], ELLX: [49.627, 6.211], ENAN: [69.293, 16.144], ENAT: [69.976, 23.372], ENBO: [67.269, 14.365],
+  ENBR: [60.294, 5.218], ENDU: [69.056, 18.540], ENEV: [68.491, 16.678], ENGM: [60.194, 11.100], ENKR: [69.725, 29.891],
+  ENNA: [70.069, 24.973], ENRE: [61.186, 11.380], ENRY: [59.379, 10.786], ENTC: [69.683, 18.919], ENVA: [63.458, 10.924],
+  ENZV: [58.877, 5.638], EPKK: [50.078, 19.785], EPPO: [52.421, 16.826], EPWA: [52.166, 20.967], EPWR: [51.103, 16.886],
+  ESCF: [58.402, 15.526], ESCM: [59.897, 17.589], ESDF: [56.267, 15.265], ESGG: [57.663, 12.280], ESGJ: [57.758, 14.069],
+  ESIB: [58.427, 12.714], ESMS: [55.536, 13.376], ESMV: [57.292, 14.137], ESNQ: [67.822, 20.337], ESNY: [61.262, 17.099],
+  ESOE: [59.223, 15.038], ESPA: [65.544, 22.122], ESPE: [65.875, 20.150], ESSA: [59.652, 17.919], ESSV: [57.663, 18.346],
+  EVRA: [56.924, 23.971], EYKA: [54.964, 24.085], EYVI: [54.634, 25.286], GAGO: [16.248, -0.005], GATB: [16.730, -3.008],
+  GCLP: [27.932, -15.387], KIAD: [38.944, -77.456], KJFK: [40.640, -73.779], KPSM: [43.078, -70.823], LDZA: [45.743, 16.069],
+  LEMD: [40.472, -3.561], LEZG: [41.666, -1.042], LFPB: [48.969, 2.441], LGAV: [37.936, 23.945], LGSA: [35.532, 24.150],
+  LHBP: [47.437, 19.256], LHKE: [46.917, 19.749], LHPA: [47.364, 17.501], LICZ: [37.401, 14.922], LIPA: [46.032, 12.597],
+  LIRF: [41.800, 12.239], LJCE: [45.900, 15.530], LKPR: [50.101, 14.260], LOWW: [48.110, 16.570], LPPT: [38.781, -9.136],
+  LRCK: [44.362, 28.488], LROP: [44.571, 26.085], LSGG: [46.238, 6.109], LSMP: [46.844, 6.915], LTAG: [37.002, 35.426],
+  LTAN: [37.979, 32.562], MTPP: [18.580, -72.293], OAKB: [34.566, 69.212], OAMS: [36.707, 67.210], OJMS: [31.827, 36.782],
+  OLBA: [33.821, 35.488], OMAA: [24.433, 54.651], ORBI: [33.262, 44.235], ORER: [36.237, 43.963], PANC: [61.174, -149.996],
+  RJTT: [35.552, 139.780], TNCM: [18.041, -63.109], UDYZ: [40.147, 44.396], UGTB: [41.669, 44.955], VIDP: [28.566, 77.103]
+};
+function distNm(a, b) {
+  var r = Math.PI / 180, x = Math.sin((b[0] - a[0]) * r / 2), y = Math.sin((b[1] - a[1]) * r / 2);
+  return 3440 * 2 * Math.asin(Math.sqrt(x * x + Math.cos(a[0] * r) * Math.cos(b[0] * r) * y * y));
+}
+function heavyCheck(m, custom) {
+  var t = $('bType').value, q = Number($('bQty').value) || 0, heavy = false;
+  if (m && q > 0 && !$('qtyBox').classList.contains('hidden')) {
+    if (MAX_PAYLOAD[t] && q >= MAX_PAYLOAD[t] * 0.7) heavy = true;
+    var p = PERF[t], from = m.dep, to = m.dst;
+    if (custom) {                                           // custom: from where the aircraft is parked to the ICAO entered
+      var f = DATA.fleet.filter(function (x) { return x.reg === bReg; })[0];
+      from = f ? f.parked : ''; to = $('bFerry').value.trim().toUpperCase();
+    }
+    if (!heavy && p && APT[from] && APT[to] && from !== to) {
+      var fuel = (distNm(APT[from], APT[to]) / p[3] + 0.75) * p[2];   // trip + 45 min reserve
+      heavy = p[0] + q + fuel > p[1];
+    }
+  }
+  $('heavyNote').classList.toggle('hidden', !heavy);
+}
 function bookChanged() {
   var m = DATA.missions.filter(function (x) { return x.id === $('bMission').value; })[0];
-  var ferry = !m || m.id === 'FERRY';
-  $('qtyBox').classList.toggle('hidden', ferry);
-  $('ferryLabel').textContent = ferry ? 'Arrival ICAO (required for ferry)' : 'Ferried ICAO (optional, if you land elsewhere)';
-  if (!ferry && !$('bQty').value && !editing()) $('bQty').value = room(m);
+  var isFerry = !m || isFree(m.id), custom = !!m && m.id === 'CUSTOM', chk = !!m && isCheck(m.id), trn = !!m && isTraining(m.id);
+  var ferry = isFerry || chk || trn;                 // no cargo: no weight to enter
+  updateTypeOptions(isFerry ? null : m);
+  $('qtyBox').classList.toggle('hidden', ferry && !custom);      // custom: your own weight, any amount
+  $('bAll').classList.toggle('hidden', custom);
+  heavyCheck(m, custom);
+  $('descBox').classList.toggle('hidden', !custom);
+  $('qtyLabel').textContent = custom ? 'Weight (kg)' : 'Qty taken (kg)';
+  $('bQty').min = custom ? '0' : '1';
+  $('ferryLabel').textContent = isFerry ? 'Arrival ICAO (required for ' + (custom ? 'custom flight' : 'ferry') + ')' : 'Ferried ICAO (optional, if you land elsewhere)';
 
   var type = $('bType').value, regs = DATA.fleet.filter(function (f) { return f.type === type; });
-  if (!regs.some(function (r) { return r.reg === bReg; })) bReg = regs.length ? regs[0].reg : '';
-  $('regLabel').textContent = 'Registration · ' + type;
+  if (!regs.some(function (r) { return r.reg === bReg; })) bReg = '';          // the pilot has to pick one
+  $('regLabel').textContent = 'Registration · ' + type + (bReg ? '' : ' · pick one');
+  $('bTypeFit').textContent = (m && !ferry && m.aircraft) ? '· fits: ' + m.aircraft : '';
+  var qh = $('bQual'), qs = qualStatus(type);
+  qh.innerHTML = '';
+  if ((custom || (!isFerry && !chk && !trn)) && qs.unrated) {
+    qh.className = 'qhint bad';
+    qh.appendChild(el('span', { text: 'You are not type rated on the ' + type + ' yet. An admin ticks it when your training is done. Until then you can fly training missions.' }));
+  } else if ((custom || (!isFerry && !chk && !trn)) && qs.list.length) {
+    qh.className = 'qhint ' + (qs.bad.length ? (qs.blocking ? 'bad' : 'soon') : 'ok');
+    qh.appendChild(el('span', { text: qs.bad.length
+      ? 'Your ' + type + ' checks: ' + qs.bad.map(function (q) { return q.name + (q.state === 'never' ? ' never flown' : ' expired'); }).join(', ') +
+        (qs.blocking ? '. You can\'t book cargo or custom flights with this type until you fly them.' : '. Required from ' + DATA.quals.blockFrom + '.')
+      : 'Your ' + type + ' checks are current.' }));
+    if (qs.bad.length) qh.appendChild(el('button', { type: 'button', cls: 'linkbtn', text: 'See checks', onclick: function () { show('quals'); } }));
+  } else qh.className = 'hidden';
   // Rebuild the cards only when the list itself changes; otherwise update them in place,
   // so a click on a card is never lost while the time field is being committed.
   var box = $('bRegs');
-  var sig = regs.map(function (r) { return r.reg + r.parked + r.nextMission + r.nextDate + r.nextWindow; }).join('|');
+  var sig = regs.map(function (r) { var n = nextBooking(r.reg); return r.reg + r.parked + (n ? nextText(n) : ''); }).join('|');
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig; box.innerHTML = '';
     regs.forEach(function (r) {
-      var busy = r.nextMission ? 'Next: ' + r.nextMission + ' ' + r.nextDate + (r.nextWindow ? ' ' + r.nextWindow : '') : 'Free';
+      var n = nextBooking(r.reg), busy = n ? 'Next: ' + nextText(n) : 'Free';
       box.appendChild(el('button', { type: 'button', cls: 'reg', 'data-reg': r.reg, onclick: function () { bReg = r.reg; bookChanged(); } }, [
         el('b', { text: r.reg }), el('span', { cls: 'muted', text: 'Parked at ' + r.parked }), el('span', { cls: 'muted', text: busy }),
         el('span', { cls: 'clash hidden', text: 'Unavailable at this time' })
@@ -423,20 +758,77 @@ function bookChanged() {
 
   var s = $('bSummary'); s.innerHTML = '';
   s.appendChild(el('div', { cls: 'label', text: 'Booking summary' }));
-  s.appendChild(el('b', { text: m ? m.id : 'FERRY', style: "font-family:'Space Grotesk',sans-serif;font-size:24px;color:#0B2545" }));
-  if (m && !ferry) {
+  s.appendChild(el('b', { text: m ? m.id : 'FERRY', style: "font-family:'Space Grotesk',sans-serif;font-size:24px;color:#fff" }));
+  if (chk) {
+    s.appendChild(el('div', { text: checkName(m.id) + ' · ' + m.aircraft, style: 'font-weight:600' }));
+    s.appendChild(el('div', { text: m.cargo }));
+    s.appendChild(el('div', { cls: 'muted', text: 'Fly it from wherever the aircraft is parked. When you set it to Completed, your ' + m.aircraft + ' ' + checkName(m.id).toLowerCase() + ' is valid again from the mission date.' }));
+  } else if (trn) {
+    s.appendChild(el('div', { text: 'Training mission', style: 'font-weight:600' }));
+    s.appendChild(el('div', { cls: 'route' }, [el('b', { text: m.dep }), el('span', { text: '→' }), el('b', { text: m.dst })]));
+    s.appendChild(el('div', { cls: 'muted', text: m.depName + ' → ' + m.dstName }));
+    s.appendChild(el('div', { text: m.cargo }));
+    s.appendChild(el('div', { cls: 'muted', text: 'No cargo. Start from ' + m.dep + '. Fly it as often as you like.' }));
+  } else if (m && !ferry) {
     s.appendChild(el('div', { text: m.cargo }));
     s.appendChild(el('div', { cls: 'route' }, [el('b', { text: m.dep }), el('span', { text: '→' }), el('b', { text: m.dst })]));
     s.appendChild(el('div', { cls: 'muted', text: 'Aircraft for this mission: ' + m.aircraft }));
     s.appendChild(weightPanel(m));
+  } else if (custom) {
+    var desc = $('bDesc').value.trim(), dest = $('bFerry').value.trim().toUpperCase(), from = bReg ? (DATA.fleet.filter(function (x) { return x.reg === bReg; })[0] || {}).parked : '';
+    s.appendChild(el('div', { text: desc || 'Custom flight', style: desc ? '' : 'font-weight:600' }));
+    if (from || dest) s.appendChild(el('div', { cls: 'route' }, [el('b', { text: from || '—' }), el('span', { text: '→' }), el('b', { text: dest || '—' })]));
+    if (Number($('bQty').value) > 0) s.appendChild(el('div', { cls: 'muted', text: 'Weight: ' + fmt(Number($('bQty').value)) + ' kg' }));
+    s.appendChild(el('div', { cls: 'muted', text: 'Custom flight from where the aircraft is parked. Needs a type rating and current checks.' }));
   } else {
     s.appendChild(el('div', { text: 'Ferry flight with no payload. Enter where you land, and the aircraft will be parked there when you set it to Completed.' }));
   }
   if (bReg) {
     var f = DATA.fleet.filter(function (x) { return x.reg === bReg; })[0];
     s.appendChild(el('div', { cls: 'next on' }, [el('span', { cls: 'label', text: 'Your aircraft' }), el('span', { text: bReg + ' · parked at ' + f.parked })]));
+  } else {
+    s.appendChild(el('div', { cls: 'next' }, [el('span', { cls: 'label', text: 'Your aircraft' }), el('span', { text: 'No registration picked yet' })]));
   }
   checkAvailability();
+}
+
+// ---- next booking per aircraft (only bookings that haven't ended yet) ----
+// A booking ends at its date + the end of Book b/w in Zulu; with no time it lasts the whole day (Zulu).
+function bookingWindow(l) {
+  var d = String(l.date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!d) return null;
+  var day = Date.UTC(+d[1], +d[2] - 1, +d[3]), w = toMin(l.window);
+  return w ? [day + w[0] * 60000, day + w[1] * 60000] : [day, day + 1440 * 60000];
+}
+function nextBooking(reg) {
+  var now = Date.now();
+  return DATA.log.filter(function (l) {
+    if (l.reg !== reg || (l.status !== 'Planned' && l.status !== 'Airborne')) return false;
+    var w = bookingWindow(l);
+    return w && w[1] > now;
+  }).sort(function (a, b) { return bookingWindow(a)[0] - bookingWindow(b)[0]; })[0] || null;
+}
+function nextText(n) { return n.cargoId + ' ' + n.date + (n.window ? ' ' + n.window : ''); }
+
+// An aircraft can only go Airborne from the mission's departure airport (FERRY can leave from anywhere).
+function wrongAirport(cargoId, reg) {
+  if (!cargoId || isFree(cargoId) || isCheck(cargoId)) return null;   // training starts at its departure airport
+  var f = DATA.fleet.filter(function (x) { return x.reg === reg; })[0];
+  var m = DATA.missions.filter(function (x) { return x.id === cargoId; })[0];
+  var parked = f ? String(f.parked || '').trim().toUpperCase() : '', dep = m ? String(m.dep || '').trim().toUpperCase() : '';
+  return parked && dep && parked !== dep ? { parked: parked, dep: dep } : null;
+}
+// One aircraft can only be in the air once.
+function airborneElsewhere(reg, row) {
+  return DATA.log.filter(function (l) { return l.reg === reg && l.status === 'Airborne' && l.row !== row; })[0] || null;
+}
+function airbornePopup(reg, o) {
+  popup('Aircraft already airborne', reg + ' is in the air on ' + o.deliveryId + ' (' + (o.callsign || o.pilot || 'another pilot') +
+    '). It has to be set to Completed before ' + reg + ' can go Airborne again.');
+}
+function wrongAirportPopup(cargoId, reg, w) {
+  popup('Aircraft at the wrong airport', reg + ' is parked at ' + w.parked + ', but ' + cargoId + ' departs from ' + w.dep +
+    '. Ferry the aircraft to ' + w.dep + ' first, then set the flight to Airborne.');
 }
 
 // ---- aircraft availability ----
@@ -454,6 +846,8 @@ function clashes(reg) {
   return DATA.log.filter(function (l) {
     if (l.row === editRow || l.reg !== reg || l.date !== date) return false;
     if (l.status !== 'Planned' && l.status !== 'Airborne') return false;
+    var bw = bookingWindow(l);
+    if (bw && bw[1] <= Date.now()) return false;     // that booking's time has already passed
     var other = toMin(l.window);
     return !mine || !other || (mine[0] < other[1] && other[0] < mine[1]);
   });
@@ -470,6 +864,92 @@ function checkAvailability() {
   popup('Aircraft unavailable', bReg + ' is already booked on ' + l.date + (l.window ? ' ' + l.window + 'Z' : ' (no time given)') +
     ' by ' + (l.pilot || 'another pilot') + (l.callsign ? ' (' + l.callsign + ')' : '') + ' for ' + l.cargoId + '. Pick another registration or change the time.');
 }
+function confirmBox(title, msg, yesText, onYes) {
+  var old = document.querySelector('.modal-bg'); if (old) old.remove();
+  var no = el('button', { type: 'button', cls: 'btn ghost', text: 'Cancel' });
+  var yes = el('button', { type: 'button', cls: 'btn primary', text: yesText, style: 'background:#A12622' });
+  var bg = el('div', { cls: 'modal-bg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mTitle' }, [
+    el('div', { cls: 'modal' }, [el('h2', { id: 'mTitle', text: title }), el('div', { text: msg }),
+      el('div', { cls: 'row', style: 'justify-content:flex-end' }, [no, yes])])
+  ]);
+  function close() { bg.remove(); document.removeEventListener('keydown', esc); }
+  function esc(e) { if (e.key === 'Escape') close(); }
+  no.addEventListener('click', close);
+  yes.addEventListener('click', function () { close(); onYes(); });
+  bg.addEventListener('click', function (e) { if (e.target === bg) close(); });
+  document.addEventListener('keydown', esc);
+  document.body.appendChild(bg); no.focus();
+}
+// ---- completing a flight: off-block, on-block and the flight link, then it's logged on vswaf.eu ----
+function blockTime(a, b) {
+  var m = function (t) { return +t.slice(0, 2) * 60 + +t.slice(2); }, d = (m(b) - m(a) + 1440) % 1440;
+  return Math.floor(d / 60) + ' h ' + String(d % 60).padStart(2, '0') + ' min';
+}
+function hhmm(v) { v = String(v || '').replace(/\D/g, ''); return /^\d{4}$/.test(v) && +v.slice(0, 2) < 24 && +v.slice(2) < 60 ? v : ''; }
+// Route for a log row. Ferry and custom flights start where the aircraft is parked and end at the ICAO the pilot entered.
+function routeText(l) {
+  if (!isFree(l.cargoId)) return (l.dep || '') + ' → ' + (l.dst || '');
+  var from = l.flightDep;
+  if (!from && l.status !== 'Completed' && l.status !== 'Cancelled') {
+    var f = DATA.fleet.filter(function (x) { return x.reg === l.reg; })[0];
+    from = f ? f.parked : '';
+  }
+  return (from || '—') + ' → ' + (l.ferried || '—');
+}
+function flightCell(l) {
+  if (!l.offBlock) return el('td', { cls: 'muted', text: '–' });
+  var sent = /^sent/i.test(l.site || '');
+  return el('td', {}, [
+    el('div', { cls: 'bt', text: l.offBlock + '–' + l.onBlock + 'Z' }),
+    el('div', { cls: 'muted', text: blockTime(l.offBlock, l.onBlock) }),
+    /^https:\/\//i.test(l.url || '') ? el('a', { cls: 'flink', href: l.url, target: '_blank', rel: 'noopener', text: (/volanta/i.test(l.url) ? 'Volanta' : 'Flight') + ' ↗' }) : null,
+    el('div', { cls: 'site ' + (sent ? 'ok' : 'wait'), title: l.site || '', text: sent ? '✓ On vswaf.eu' : '⏳ Waiting for vswaf.eu' })
+  ]);
+}
+/** info: {id, line}. onLog(details, close, fail) is called with {off, on, url}. */
+function completeBox(info, onLog) {
+  var old = document.querySelector('.modal-bg'); if (old) old.remove();
+  var box = function (id, ph) { return el('input', { id: id, placeholder: ph, inputmode: 'numeric', maxlength: '4', autocomplete: 'off', style: 'height:42px;font-size:16px;width:100%;box-sizing:border-box' }); };
+  var off = box('cOff', '1412'), on = box('cOn', '1637');
+  var simF = simDone(), simNote = null;
+  if (simF) {                                   // MSFS 2024 measured this flight: fill in the block times
+    off.value = simF.offBlock || ''; on.value = simF.onBlock || '';
+    simNote = el('div', { cls: 'muted', style: 'font-size:13px', text: 'Block times from MSFS 2024' + (simF.landing ? ' · landing ' + fpmTxt(simF.landing.fpm) + ', ' + Number(simF.landing.g).toFixed(2) + ' G' : '') + '. Change them if they are wrong.' });
+  }
+  var url = el('input', { id: 'cUrl', placeholder: 'https://fly.volanta.app/flights/…', autocomplete: 'off', style: 'height:42px;font-size:15px;width:100%;box-sizing:border-box' });
+  var bt = el('div', { cls: 'muted', text: 'Block time: –' }), err = el('div', { cls: 'err' });
+  var cancel = el('button', { type: 'button', cls: 'btn ghost', text: 'Cancel' });
+  var go = el('button', { type: 'button', cls: 'btn primary', text: 'Log flight' });
+  var bg = el('div', { cls: 'modal-bg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mTitle' }, [el('div', { cls: 'modal blue' }, [
+    el('h2', { id: 'mTitle', text: 'Complete ' + info.id }),
+    el('div', { cls: 'muted', text: info.line }),
+    el('div', { cls: 'row', style: 'gap:12px;flex-wrap:nowrap' }, [
+      el('div', { cls: 'f', style: 'flex:1;min-width:0' }, [el('label', { 'for': 'cOff', text: 'Off-block (Zulu)' }), off]),
+      el('div', { cls: 'f', style: 'flex:1;min-width:0' }, [el('label', { 'for': 'cOn', text: 'On-block (Zulu)' }), on])]),
+    bt, simNote,
+    el('div', { cls: 'f' }, [el('label', { 'for': 'cUrl', text: 'Flight link' }), url]),
+    el('div', { cls: 'muted', style: 'font-size:13px', text: 'The flight is logged on vswaf.eu, so you don\'t have to log it there too.' }),
+    err,
+    el('div', { cls: 'row', style: 'justify-content:flex-end;gap:8px' }, [cancel, go])
+  ])]);
+  function upd() { var a = hhmm(off.value), b = hhmm(on.value); bt.textContent = 'Block time: ' + (a && b ? blockTime(a, b) : '–'); }
+  off.addEventListener('input', upd); on.addEventListener('input', upd); upd();
+  function close() { bg.remove(); document.removeEventListener('keydown', esc); }
+  function esc(e) { if (e.key === 'Escape') close(); }
+  cancel.addEventListener('click', close);
+  document.addEventListener('keydown', esc);
+  go.addEventListener('click', function () {
+    var a = hhmm(off.value), b = hhmm(on.value), u = url.value.trim();
+    if (!a) { err.textContent = 'Write off-block as 4 digits in Zulu, for example 1412.'; off.focus(); return; }
+    if (!b) { err.textContent = 'Write on-block as 4 digits in Zulu, for example 1637.'; on.focus(); return; }
+    if (u && !/^https:\/\/\S+\.\S+/i.test(u)) { err.textContent = 'The link has to start with https://'; url.focus(); return; }
+    err.textContent = ''; go.disabled = true; go.textContent = 'Logging…';
+    var simData = simF ? { fpm: simF.landing ? simF.landing.fpm : undefined, g: simF.landing ? simF.landing.g : undefined,
+      nm: simF.startPos && simF.endPos ? Math.round(distNm(simF.startPos, simF.endPos)) : undefined } : undefined;
+    onLog({ off: a, on: b, url: u, sim: simData }, close, function (e) { go.disabled = false; go.textContent = 'Log flight'; if (e) err.textContent = (e && e.message) || String(e); });
+  });
+  document.body.appendChild(bg); off.focus();
+}
 function popup(title, msg) {
   var old = document.querySelector('.modal-bg'); if (old) old.remove();
   var ok = el('button', { type: 'button', cls: 'btn primary', text: 'OK', style: 'align-self:flex-end' });
@@ -483,6 +963,13 @@ function popup(title, msg) {
   document.addEventListener('keydown', esc);
   document.body.appendChild(bg); ok.focus();
 }
+
+// Is this booking mine? The server says so (by Discord ID); if it doesn't, compare the pilot name.
+function isMine(l) {
+  if (typeof l.mine === 'boolean') return l.mine;
+  return (l.pilot || '').trim().toLowerCase() === (me().pilot || '').trim().toLowerCase();
+}
+function canEdit(l) { return typeof l.canEdit === 'boolean' ? l.canEdit : isMine(l); }
 
 // Same as rowKey_ on the server: tells the server exactly which booking we mean.
 function rowKey(l) { return [l.deliveryId, l.cargoId, l.pilot, l.reg, l.date, l.window].join('|'); }
@@ -504,64 +991,114 @@ function weightPanel(m) {
     return el('div', { cls: 'row', style: 'justify-content:space-between;font-size:14px' }, [el('span', { cls: 'muted', text: k }), el(strong ? 'b' : 'span', { text: v })]);
   };
   var over = after < 0;
-  return el('div', { style: 'display:flex;flex-direction:column;gap:6px;border-top:1px solid #E3EAF3;padding-top:12px' }, [
+  return el('div', { style: 'display:flex;flex-direction:column;gap:6px;border-top:1px solid #1B3554;padding-top:12px' }, [
     el('div', { cls: 'label', text: 'Weight' }),
     line('Mission weight', fmt(total) + ' kg'),
     line('Booked by others', fmt(booked) + ' kg'),
     line('Available now', fmt(avail) + ' kg', true),
     line('Your qty taken', fmt(q) + ' kg', true),
-    el('div', { style: 'height:8px;border-radius:4px;background:#E3EAF3;overflow:hidden', role: 'img', 'aria-label': Math.round(pct) + '% of the cargo booked' },
-      [el('div', { style: 'height:100%;width:' + pct + '%;background:' + (over ? '#C62828' : '#0B5CAD') })]),
+    el('div', { style: 'height:8px;border-radius:4px;background:#1B3554;overflow:hidden', role: 'img', 'aria-label': Math.round(pct) + '% of the cargo booked' },
+      [el('div', { style: 'height:100%;width:' + pct + '%;background:' + (over ? '#F87171' : '#FECB00') })]),
     line('Remaining after you', fmt(after) + ' kg', true),
-    el('div', { style: 'font-size:13px;font-weight:600;color:' + (over ? '#C62828' : after === 0 ? '#2E7D32' : '#5B6B7F'),
+    el('div', { style: 'font-size:13px;font-weight:600;color:' + (over ? '#F87171' : after === 0 ? '#6EE7B7' : '#8BA2BF'),
       text: over ? 'Over-allocated by ' + fmt(-after) + ' kg. Lower your qty.' : after === 0 ? 'You take the last of the cargo. Mission will be fully booked.' : 'OK · ' + fmt(after) + ' kg left for others.' })
   ]);
 }
 
 function resetForm() {
-  editRow = null;
-  ['bCall', 'bWin', 'bQty', 'bFerry'].forEach(function (id) { $(id).value = ''; });
+  editRow = null; bReg = '';
+  ['bCall', 'bWin', 'bQty', 'bFerry', 'bDesc'].forEach(function (id) { $(id).value = ''; });
   $('bStatus').value = 'Planned';
 }
 
-function startEdit(l) {
+var editFrom = 'log';
+function startEdit(l, from) {
+  editFrom = from || 'log';
   editRow = l.row;
   $('bMission').dataset.want = l.cargoId;
   $('bPilot').value = l.pilot; $('bCall').value = l.callsign;
   $('bType').innerHTML = ''; $('bType').appendChild(el('option', { value: l.type, text: l.type })); $('bType').value = l.type;
   bReg = l.reg;
   $('bDate').value = l.date; $('bWin').value = l.window;
-  $('bQty').value = l.qtyNum || ''; $('bStatus').value = l.status || 'Planned'; $('bFerry').value = l.ferried;
+  $('bQty').value = l.qtyNum || ''; $('bStatus').value = l.status || 'Planned'; $('bFerry').value = l.ferried; $('bDesc').value = l.customCargo || '';
   show('book');
 }
 
 function saveBooking(ev) {
   ev.preventDefault();
   var b = { cargoId: $('bMission').value, pilot: $('bPilot').value, callsign: $('bCall').value.trim().toUpperCase(), type: $('bType').value, reg: bReg,
-            date: $('bDate').value, window: $('bWin').value, qty: $('bQty').value, ferried: $('bFerry').value, status: $('bStatus').value,
+            date: $('bDate').value, window: $('bWin').value, qty: $('bQty').value, ferried: $('bFerry').value, desc: $('bDesc').value, status: $('bStatus').value,
             key: editing() ? rowKey(editing()) : '' };
   var m = DATA.missions.filter(function (x) { return x.id === b.cargoId; })[0];
+  if (!b.callsign) {
+    popup('Add callsign', 'Please add your callsign before you save the booking.');
+    return;
+  }
+  if (!b.reg) {
+    popup('Choose registration', 'Choose a registration for your ' + b.type + ' before you save the booking.');
+    $('bRegs').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  var qs = qualStatus(b.type), was0 = editing();
+  if (m && (!noCargo(m.id) || m.id === 'CUSTOM') && qs.unrated && !(was0 && was0.type === b.type && was0.cargoId === b.cargoId)) {
+    popup('Not type rated', 'You are not type rated on the ' + b.type + ' yet. An admin ticks your type rating when your training is done. Until then you can fly training missions (TRN).');
+    return;
+  }
+  if (m && (!noCargo(m.id) || m.id === 'CUSTOM') && qs.bad.length && qs.blocking && !(was0 && was0.type === b.type && was0.cargoId === b.cargoId)) {
+    popup('Checks not current', 'Your ' + b.type + ' checks are not current: ' +
+      qs.bad.map(function (q) { return q.name + (q.state === 'never' ? ' (never flown)' : ' (expired ' + q.validUntil + ')'); }).join(', ') +
+      '. Fly the checks first on the Qualifications page, then book cargo or custom flights with this type.');
+    return;
+  }
+  if (!b.window.trim()) {
+    popup('Add Book b/w', 'Please add the time you book the aircraft between (Zulu), for example 1400-1630.');
+    return;
+  }
+  if (!toMin(b.window)) {
+    popup('Check Book b/w', 'Write Book b/w as start and end time in Zulu, for example 1400-1630.');
+    return;
+  }
   if (clashes(b.reg).length) { lastWarned = ''; checkAvailability(); return; }
-  if (m && m.id !== 'FERRY' && b.status !== 'Cancelled' && Number(b.qty) > room(m)) { toast('Only ' + fmt(room(m)) + ' kg is available on ' + m.id + '.'); return; }
-  if (!b.reg) { toast('Pick a registration.'); return; }
-  $('bSave').disabled = true;
+  var was = editing();
+  if (b.status === 'Airborne' && !(was && was.status === 'Airborne' && was.reg === b.reg)) {
+    var ab = airborneElsewhere(b.reg, editRow);
+    if (ab) { airbornePopup(b.reg, ab); return; }
+    var w = wrongAirport(b.cargoId, b.reg);
+    if (w) { wrongAirportPopup(b.cargoId, b.reg, w); return; }
+  }
+  if (m && !noCargo(m.id) && !(Number(String(b.qty).replace(',', '.')) > 0)) {
+    popup('Add weight', 'Please enter how many kg you take (Qty taken). ' + fmt(room(m)) + ' kg is available on ' + m.id + '.');
+    return;
+  }
+  if (m && !noCargo(m.id) && b.status !== 'Cancelled' && Number(b.qty) > room(m)) { toast('Only ' + fmt(room(m)) + ' kg is available on ' + m.id + '.'); return; }
   var wasEdit = editRow;
+  var submit = function (close, fail) {
+  $('bSave').disabled = true;
   var done = function (d) {
+    if (close) close();
     $('bSave').disabled = false;
     toast(wasEdit ? 'Saved changes to ' + b.cargoId + '.' : 'Booked ' + b.cargoId + ' with ' + b.reg + '.', true);
     resetForm();
-    DATA = d; logF = 'mine'; show('log');
+    DATA = d;
+    if (wasEdit && editFrom === 'admin') show('admin'); else { logF = 'mine'; show('log'); }
   };
-  var failed = function () { $('bSave').disabled = false; };
+  var failed = function (e) { $('bSave').disabled = false; if (fail) fail(e); };
   if (wasEdit) api('editBooking', [wasEdit, b], done, failed); else api('saveBooking', [b], done, failed);
+  };
+  if (b.status === 'Completed' && !(was && was.status === 'Completed')) {
+    completeBox({ id: (was && was.deliveryId) || b.cargoId, line: [b.callsign, b.reg].join(' · ') }, function (fd, close, fail) {
+      b.off = fd.off; b.on = fd.on; b.url = fd.url; b.sim = fd.sim; submit(close, fail);
+    });
+    return;
+  }
+  submit();
 }
 
 // ---- log ----
 function renderLog() {
   document.querySelectorAll('[data-logf]').forEach(function (c) { c.classList.toggle('on', c.dataset.logf === logF); });
-  var who = me().pilot.toLowerCase();
   var rows = DATA.log.filter(function (l) {
-    if (logF === 'mine') return who && l.pilot.toLowerCase() === who;
+    if (logF === 'mine') return isMine(l);
     if (logF === 'active') return l.status === 'Planned' || l.status === 'Airborne';
     return true;
   }).reverse();
@@ -570,124 +1107,654 @@ function renderLog() {
     var st = el('select', { 'aria-label': 'Status for ' + l.deliveryId, style: 'height:38px' });
     ['Planned', 'Airborne', 'Completed', 'Cancelled'].forEach(function (s) { st.appendChild(el('option', { value: s, text: s })); });
     st.value = l.status || 'Planned';
-    var fe = el('input', { value: l.ferried, maxlength: '4', 'aria-label': 'Ferried ICAO for ' + l.deliveryId, style: 'height:38px;width:90px;text-transform:uppercase' });
     var btn = el('button', { type: 'button', cls: 'btn primary', text: 'Save', style: 'height:38px;padding:0 14px', onclick: function () {
+      var ab = st.value === 'Airborne' && l.status !== 'Airborne' ? airborneElsewhere(l.reg, l.row) : null;
+      if (ab) { st.value = l.status || 'Planned'; airbornePopup(l.reg, ab); return; }
+      var w = st.value === 'Airborne' && l.status !== 'Airborne' ? wrongAirport(l.cargoId, l.reg) : null;
+      if (w) { st.value = l.status || 'Planned'; wrongAirportPopup(l.cargoId, l.reg, w); return; }
+      if (st.value === 'Completed' && l.status !== 'Completed') {
+        completeBox({ id: l.deliveryId || l.cargoId, line: [l.callsign, l.reg, routeText(l)].filter(Boolean).join(' · ') },
+          function (fd, close, fail) {
+            api('updateStatus', [l.row, 'Completed', l.ferried, rowKey(l), fd],
+              function (d) { close(); toast(l.deliveryId + ' is Completed and logged.', true); DATA = d; render(); }, fail);
+          });
+        return;
+      }
       btn.disabled = true;
-      api('updateStatus', [l.row, st.value, fe.value, rowKey(l)],
+      api('updateStatus', [l.row, st.value, l.ferried, rowKey(l)],
         function (d) { toast(l.deliveryId + ' is now ' + st.value + '.', true); DATA = d; render(); },
         function () { btn.disabled = false; });
     } });
     body.appendChild(el('tr', {}, [
-      el('td', {}, [el('div', { cls: 'id', text: l.deliveryId }), el('div', { cls: 'muted', text: (l.dep || '') + ' → ' + (l.dst || '') }), el('div', { cls: 'muted', text: l.cargo || '' })]),
-      el('td', {}, [el('div', { text: l.pilot }), el('div', { cls: 'muted', text: l.callsign })]),
+      el('td', {}, [el('div', { cls: 'id', text: l.deliveryId }), el('div', { cls: 'muted', text: routeText(l) }), el('div', { cls: 'muted', text: l.cargo || '' })]),
+      el('td', { text: l.callsign || '–', style: 'font-weight:600' }),
       el('td', {}, [el('div', { text: l.reg }), el('div', { cls: 'muted', text: l.type })]),
       el('td', {}, [el('div', { text: l.date }), el('div', { cls: 'muted', text: l.window })]),
       el('td', { cls: 'num', text: l.qty ? l.qty + ' kg' : '–' }),
-      el('td', { cls: 'num' }, [el('div', { text: l.avail ? l.avail + ' kg' : '–' }), el('div', { cls: 'muted', text: l.remainingAfter ? l.remainingAfter + ' kg left' : '' })]),
-      el('td', { text: l.check || '–', style: 'font-size:13px;font-weight:600;color:' + (/over/i.test(l.check) ? '#C62828' : '#2E7D32') }),
-      el('td', {}, [st]), el('td', {}, [fe]),
-      el('td', {}, [el('div', { cls: 'row', style: 'flex-wrap:nowrap;gap:6px' }, [btn,
+      isFree(l.cargoId) ? el('td', { cls: 'num', text: '–' }) : el('td', { cls: 'num' }, [el('div', { text: l.avail ? l.avail + ' kg' : '–' }), el('div', { cls: 'muted', text: l.remainingAfter ? l.remainingAfter + ' kg left' : '' })]),
+      el('td', { text: l.check || '–', style: 'font-size:13px;font-weight:600;color:' + (/over/i.test(l.check) ? '#F87171' : '#6EE7B7') }),
+      flightCell(l),
+      canEdit(l) ? el('td', {}, [st]) : el('td', {}, [pill(l.status || 'Planned')]),
+      canEdit(l) ? el('td', {}, [el('div', { cls: 'row', style: 'flex-wrap:nowrap;gap:6px' }, [btn,
         el('button', { type: 'button', cls: 'btn ghost', text: 'Edit', style: 'height:38px;padding:0 14px', onclick: function () { startEdit(l); } })])])
+                : el('td', { cls: 'muted', style: 'white-space:nowrap', text: 'Booked by ' + (l.pilot || 'another pilot') })
     ]));
   });
   if (!rows.length) body.appendChild(el('tr', {}, [el('td', { colspan: '10', text: logF === 'mine' ? 'No flights under your name yet. Book a mission and your flights show up here, or pick All.' : 'Nothing here.' })]));
 }
 
 // ---- stats ----
-function renderStats() {
-  var ms = DATA.missions.filter(function (m) { return m.id !== 'FERRY'; });
-  var total = 0, remaining = 0, open = 0, fulfilled = 0, low = 0;
-  ms.forEach(function (m) {
-    total += m.weight; remaining += Math.max(0, m.remaining);
-    if (m.remaining > 0) open++;
-    if (m.status === 'FULFILLED') fulfilled++;
-    if (m.remaining > 0 && m.weight > 0 && m.remaining <= m.weight * 0.25) low++;   // same as LOW on the Cargo Board
+// ---- qualifications ----
+function checkName(id) {
+  var q = DATA.quals && DATA.quals.mine.filter(function (x) { return x.id === id; })[0];
+  return q ? q.name : 'Check';
+}
+function qualStatus(type) {
+  var list = DATA.quals ? DATA.quals.mine.filter(function (q) { return q.type === type; }) : [];
+  var blocking = !DATA.quals || !DATA.quals.blockFrom || DATA.quals.today >= DATA.quals.blockFrom;
+  return { list: list, unrated: !!list.length && list[0].state === 'unrated',
+    bad: list.filter(function (q) { return q.state === 'expired' || q.state === 'never'; }), blocking: blocking };
+}
+var Q_TEXT = { ok: 'Current', soon: 'Expires soon', expired: 'Expired', never: 'Never flown', unrated: 'Not rated' };
+function qpill(state, text) { return el('span', { cls: 'qpill q-' + state, text: text || Q_TEXT[state] }); }
+function renderQuals() {
+  var q = DATA.quals; if (!q) return;
+  $('qNote').textContent = q.blockFrom && q.today < q.blockFrom
+    ? 'Checks are required from ' + q.blockFrom + '. Until then you can still book, but fly your checks before that date.'
+    : 'You can only book cargo missions with an aircraft type when all its checks are current. Every check you fly restarts its time.';
+  var box = $('qBody'); box.innerHTML = '';
+  var types = []; q.mine.forEach(function (c) { if (types.indexOf(c.type) < 0) types.push(c.type); });
+  types.forEach(function (t) {
+    // Shortest checks first (90 days), longer ones below, IFR check last
+    var rows = q.mine.filter(function (c) { return c.type === t; }).map(function (c, i) { return { c: c, i: i }; })
+      .sort(function (a, b) { return (a.c.days - b.c.days) || (/-IFR$/i.test(a.c.id) - /-IFR$/i.test(b.c.id)) || (a.i - b.i); })
+      .map(function (x) { return x.c; });
+    var unrated = rows[0].state === 'unrated';
+    var bad = rows.some(function (c) { return c.state === 'expired' || c.state === 'never'; });
+    var card = el('article', { cls: 'card', style: 'padding:16px 18px;display:flex;flex-direction:column;gap:10px' + (unrated ? ';opacity:.75' : '') }, [
+      el('div', { cls: 'row', style: 'justify-content:space-between' }, [el('b', { text: t, style: 'font-size:17px;color:#fff' }),
+        unrated ? qpill('unrated', 'Not type rated') : qpill(bad ? 'expired' : rows.some(function (c) { return c.state === 'soon'; }) ? 'soon' : 'ok', bad ? 'Not current' : 'Current')])
+    ]);
+    if (unrated) card.appendChild(el('div', { cls: 'muted', text: 'An admin ticks your type rating when your training is done. Then all these checks count as done that day.' }));
+    rows.forEach(function (c) {
+      card.appendChild(el('div', { cls: 'qrow' }, [
+        el('div', {}, [el('div', { text: c.name, style: 'font-weight:600' }), el('div', { cls: 'muted', text: c.id + ' · every ' + c.days + ' days' })]),
+        el('div', { cls: 'muted', style: 'text-align:right' }, [el('div', { text: c.state === 'unrated' ? '' : c.last && !c.initial ? 'Flown ' + c.last : c.initial ? 'Type rated ' + c.rated : 'Not flown yet' }), el('div', { text: c.validUntil ? 'Valid until ' + c.validUntil : '' })]),
+        qpill(c.state),
+        el('button', { type: 'button', cls: 'btn ghost', text: 'Book', style: 'height:36px;padding:0 14px', onclick: function () { resetForm(); $('bMission').dataset.want = c.id; show('book'); } })
+      ]));
+    });
+    box.appendChild(card);
   });
-  var booked = total - remaining, pct = total ? Math.round(booked / total * 100) : 0;
-  $('sPct').textContent = pct + '%';
-  $('sBar').style.width = pct + '%';
-  $('sBarWrap').setAttribute('aria-label', pct + '% of all cargo booked');
-  $('sBarText').textContent = fmt(booked) + ' of ' + fmt(total) + ' kg booked · ' + fmt(remaining) + ' kg left';
+  if (!types.length) box.appendChild(el('div', { cls: 'muted', text: 'No checks are set up yet.' }));
+}
 
-  var tile = function (label, value, note) {
-    return el('div', { cls: 'card tile' }, [el('small', { text: label }), el('strong', { text: value }), note ? el('span', { cls: 'muted', text: note }) : null]);
-  };
-  var box = $('sCargo'); box.innerHTML = '';
-  [tile('Total cargo weight', fmt(total) + ' kg'), tile('Total booked', fmt(booked) + ' kg'), tile('Total remaining', fmt(remaining) + ' kg'),
-   tile('Open cargo missions', String(open), 'of ' + ms.length), tile('Fulfilled cargo missions', String(fulfilled)),
-   tile('Low cargo missions', String(low))].forEach(function (t) { box.appendChild(t); });
+// ---- admin ----
+var adminF = 'all';
+function ago(sec) { return sec < 60 ? 'just now' : sec < 3600 ? Math.round(sec / 60) + ' min ago' : Math.round(sec / 3600) + ' h ago'; }
+function siteCell(l) {
+  if (l.status !== 'Completed' || !l.offBlock) return el('td', { cls: 'muted', text: '–' });
+  if (/^sent/i.test(l.site || '')) return el('td', {}, [el('div', { cls: 'site ok', title: l.site, text: '✓ Logged' }), /^https:\/\//i.test(l.url || '') ? el('a', { cls: 'flink', href: l.url, target: '_blank', rel: 'noopener', text: 'Flight ↗' }) : null]);
+  var again = el('button', { type: 'button', cls: 'btn ghost', text: 'Send again', style: 'height:32px;padding:0 10px;font-size:13px', onclick: function () {
+    again.disabled = true;
+    api('resendFlight', [l.row, rowKey(l)], function (d) { toast(d.resendOk ? 'Logged on vswaf.eu.' : 'Still not on vswaf.eu. The reason is shown in the Website column of the Pilot Log.', !!d.resendOk); DATA = d; render(); }, function () { again.disabled = false; });
+  } });
+  return el('td', {}, [el('div', { cls: 'site wait', title: l.site || '', text: /^error/i.test(l.site || '') ? '⚠ Not sent' : '⏳ Waiting' }), again]);
+}
+function renderAdmin() {
+  if (!DATA.me.admin) { show('missions'); return; }
+  var people = DATA.online || [];
+  var now = people.filter(function (p) { return p.secondsAgo <= 90; });     // the app checks in every 30 s
+  var earlier = people.filter(function (p) { return p.secondsAgo > 90; });
+  $('aOnlineCount').textContent = now.length + (now.length === 1 ? ' pilot' : ' pilots');
+  var box = $('aOnline'); box.innerHTML = '';
+  now.forEach(function (p) { box.appendChild(el('span', { cls: 'online', text: p.name })); });
+  if (!now.length) box.appendChild(el('span', { cls: 'muted', text: 'Nobody right now.' }));
+  $('aRecent').textContent = earlier.length ? 'Earlier today: ' + earlier.map(function (p) { return p.name + ' (' + ago(p.secondsAgo) + ')'; }).join(' · ') : '';
 
-  var deliveries = DATA.log.filter(function (l) { return l.cargoId !== 'FERRY'; });
-  var count = function (list, st) { return list.filter(function (l) { return l.status === st; }).length; };
-  box = $('sBook'); box.innerHTML = '';
-  [tile('Bookings (all)', String(deliveries.length), 'cargo flights'), tile('Planned deliveries', String(count(deliveries, 'Planned'))),
-   tile('Airborne flights', String(count(DATA.log, 'Airborne')), 'incl. ferry'), tile('Completed deliveries', String(count(deliveries, 'Completed'))),
-   tile('Cancelled bookings', String(count(deliveries, 'Cancelled'))), tile('Ferry flights', String(DATA.log.length - deliveries.length))
-  ].forEach(function (t) { box.appendChild(t); });
-
-  // One row per destination, in Cargo Board order, airdrops (ZZZZ) last.
-  var order = [], by = {};
-  ms.forEach(function (m) {
-    var k = m.dst === 'ZZZZ' ? 'ZZZZ|' + m.dstName : m.dst;   // airdrops: one row per drop zone
-    if (!by[k]) { by[k] = { icao: m.dst, name: m.dstName, n: 0, w: 0, r: 0 }; order.push(k); }
-    var d = by[k]; d.n++; d.w += m.weight; d.r += Math.max(0, m.remaining);
+  // Pilot qualifications: one row per pilot, one column per aircraft type (worst check wins)
+  var qt = $('aQual'); qt.innerHTML = '';
+  var all = (DATA.quals && DATA.quals.all) || [];
+  var types = []; ((DATA.quals && DATA.quals.mine) || []).forEach(function (c) { if (types.indexOf(c.type) < 0) types.push(c.type); });
+  qt.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: 'Pilot' })].concat(types.map(function (t) { return el('th', { text: t }); })))]));
+  var tb = el('tbody');
+  var rank = { unrated: -1, never: 0, expired: 1, soon: 2, ok: 3 };
+  all.forEach(function (p) {
+    tb.appendChild(el('tr', {}, [el('td', { text: p.name, style: 'white-space:nowrap;font-weight:600' })].concat(types.map(function (t) {
+      var cs = p.list.filter(function (c) { return c.type === t; });
+      var worst = cs.slice().sort(function (a, b) { return rank[a.state] - rank[b.state]; })[0];
+      if (!worst) return el('td', { text: '–' });
+      var rated = worst.state !== 'unrated';
+      var until = cs.map(function (c) { return c.validUntil; }).filter(Boolean).sort()[0];
+      var tip = rated ? 'Type rated ' + cs[0].rated + '\n' + cs.map(function (c) { return c.name + ': ' + (c.validUntil ? 'until ' + c.validUntil : 'never flown'); }).join('\n') : 'Tick when ' + p.name + ' has finished ' + t + ' training';
+      var box = el('input', { type: 'checkbox', title: rated ? 'Remove ' + t + ' type rating' : 'Give ' + t + ' type rating' });
+      box.checked = rated;
+      box.onchange = function () {
+        var on = box.checked;
+        var go = function () {
+          box.disabled = true;
+          api('setRating', [p.key, t, on], function (d) { toast((on ? 'Type rated ' : 'Removed type rating ') + p.name + ' on ' + t + '.', true); DATA = d; render(); },
+            function () { box.disabled = false; box.checked = !on; });
+        };
+        if (on) go();
+        else confirmBox('Remove type rating?', 'Remove ' + p.name + '\'s ' + t + ' type rating? They can\'t book cargo with the ' + t + ' until you tick it again.', 'Remove', go);
+        if (!on) box.checked = true;                  // stays ticked until confirmed
+      };
+      return el('td', { title: tip }, [el('label', { cls: 'rtick' }, [box, rated ? qpill(worst.state, worst.state === 'never' ? 'Not flown' : worst.state === 'expired' ? 'Expired' : 'Until ' + until) : el('span', { cls: 'muted', text: 'Not rated' })])]);
+    }))));
   });
-  order.sort(function (a, b) { return (a.indexOf('ZZZZ') === 0) - (b.indexOf('ZZZZ') === 0); });
-  var body = $('sDest'); body.innerHTML = '';
-  order.forEach(function (k) {
-    var d = by[k], p = d.w ? Math.round((d.w - d.r) / d.w * 100) : 0;
+  if (!all.length) tb.appendChild(el('tr', {}, [el('td', { colspan: String(types.length + 1), text: 'No pilots yet.' })]));
+  qt.appendChild(tb);
+
+  document.querySelectorAll('[data-af]').forEach(function (c) { c.classList.toggle('on', c.dataset.af === adminF); });
+  var rows = DATA.log.filter(function (l) {
+    if (adminF === 'active') return l.status === 'Planned' || l.status === 'Airborne';
+    if (adminF === 'all') return true;
+    return l.status === adminF;
+  }).reverse();
+  var body = $('aBody'); body.innerHTML = '';
+  rows.forEach(function (l) {
+    var edit = el('button', { type: 'button', cls: 'btn ghost', text: 'Edit', style: 'height:38px;padding:0 14px', onclick: function () { startEdit(l, 'admin'); } });
+    var del = el('button', { type: 'button', cls: 'btn danger', text: 'Remove', style: 'height:38px;padding:0 14px', onclick: function () {
+      confirmBox('Remove booking?', 'Remove ' + (l.deliveryId || l.cargoId) + ' booked by ' + (l.pilot || 'unknown') + ' (' + (l.callsign || 'no callsign') + ')? The cargo becomes available again.', 'Remove', function () {
+        del.disabled = true;
+        api('adminDeleteBooking', [l.row, rowKey(l)], function (d) { toast('Removed ' + (l.deliveryId || l.cargoId) + '.', true); DATA = d; render(); }, function () { del.disabled = false; });
+      });
+    } });
     body.appendChild(el('tr', {}, [
-      el('td', { cls: 'id', text: d.icao }),
-      el('td', { text: d.name }),
-      el('td', { cls: 'num', text: String(d.n) }),
-      el('td', { cls: 'num', text: fmt(d.w) + ' kg' }),
-      el('td', { cls: 'num', text: fmt(d.r) + ' kg' }),
-      el('td', {}, [el('div', { cls: 'row', style: 'flex-wrap:nowrap;gap:8px' }, [
-        el('div', { style: 'flex:1;height:8px;border-radius:4px;background:#E3EAF3;overflow:hidden', 'aria-hidden': 'true' },
-          [el('div', { style: 'height:100%;width:' + p + '%;background:' + (p >= 100 ? '#2E7D32' : '#0B5CAD') })]),
-        el('span', { cls: 'muted', style: 'min-width:38px;text-align:right', text: p + '%' })])])
+      el('td', {}, [el('div', { cls: 'id', text: l.deliveryId || l.cargoId }), el('div', { cls: 'muted', text: routeText(l) })]),
+      el('td', { text: l.pilot || '–', style: 'white-space:nowrap' }),
+      el('td', { text: l.callsign || '–', style: 'font-weight:600' }),
+      el('td', {}, [el('div', { text: l.reg }), el('div', { cls: 'muted', text: l.type })]),
+      el('td', {}, [el('div', { text: l.date }), el('div', { cls: 'muted', text: l.window })]),
+      el('td', { cls: 'num', text: l.qty ? l.qty + ' kg' : '–' }),
+      el('td', {}, [pill(l.status || 'Planned')]),
+      siteCell(l),
+      el('td', {}, [el('div', { cls: 'row', style: 'flex-wrap:nowrap;gap:6px' }, [edit, del])])
     ]));
   });
+  if (!rows.length) body.appendChild(el('tr', {}, [el('td', { colspan: '9', text: 'No bookings here.' })]));
+}
+
+// ---- settings ----
+// The desktop app adds "vSWAF-Desktop/<version> (auto-on|auto-off[; portable])" to its user agent,
+// and listens for links to https://script.google.com/vswaf-desktop/... (it never really opens them).
+var settingsShown = false;
+function desktopCmd(cmd) {
+  var a = el('a', { href: 'https://script.google.com/vswaf-desktop/' + cmd, target: '_top', style: 'display:none' });
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function renderSettings() {
+  if (settingsShown) return;                       // don't redraw on every 30 s refresh
+  settingsShown = true;
+  var box = $('setBox'); box.innerHTML = '';
+  box.appendChild(styleChooser());
+  var styleEnd = el('div', { style: 'border-top:1px solid #1B3554' }); box.appendChild(styleEnd);
+  var ua = navigator.userAgent;
+  var m = ua.match(/vSWAF-Desktop\/([\d.]+) \(auto-(on|off)(; portable)?\)/);
+  var st;
+  if (m) st = { version: m[1], autoUpdate: m[2] === 'on', portable: !!m[3] };
+  else {
+    // Older app builds: recognise the app by its name in the user agent.
+    var m2 = ua.match(/vSWAF[\s-]*Mission[\s-]*Board\/([\d.]+)/i);
+    if (m2 && /Electron\//.test(ua)) st = { version: m2[1], autoUpdate: load('vswafAuto') !== 'off', portable: false };
+  }
+  if (!st) {
+    box.appendChild(el('div', { cls: 'muted', text: 'Update settings are only in the vSWAF Mission Board desktop app.' }));
+    box.appendChild(el('div', { cls: 'muted', style: 'font-size:11px;word-break:break-all;opacity:.7', text: 'App info: ' + ua }));
+    return;
+  }
+  var input = el('input', { type: 'checkbox', id: 'setAuto', role: 'switch' });
+  input.checked = st.autoUpdate;
+  var note = el('div', { cls: 'muted', style: 'font-size:13px' });
+  var explain = function () {
+    note.textContent = st.portable
+      ? 'You use the portable version, which can\'t update itself. You get a message with a download link when there is a new version.'
+      : input.checked ? 'New versions download by themselves. You choose when to restart.'
+                      : 'You get asked before anything is downloaded.';
+  };
+  input.addEventListener('change', function () {
+    desktopCmd(input.checked ? 'auto-on' : 'auto-off');
+    store('vswafAuto', input.checked ? 'on' : 'off');
+    explain(); toast('Automatic updates ' + (input.checked ? 'on.' : 'off.'), true);
+  });
+  explain();
+  box.appendChild(el('div', { cls: 'row', style: 'justify-content:space-between;flex-wrap:nowrap;gap:16px' }, [
+    el('div', {}, [el('label', { 'for': 'setAuto', text: 'Automatic updates', style: 'font-weight:700;font-size:16px;cursor:pointer' }), note]),
+    el('label', { cls: 'switch' }, [input, el('span')])
+  ]));
+  var btn = el('button', { type: 'button', cls: 'btn ghost', text: 'Check for updates now', onclick: function () {
+    desktopCmd('check'); toast('Checking for updates…', true);
+  } });
+  box.appendChild(el('div', { cls: 'row', style: 'justify-content:space-between;border-top:1px solid #1B3554;padding-top:16px' }, [
+    el('div', {}, [el('div', { cls: 'label', text: 'App version' }), el('b', { text: st.version })]), btn
+  ]));
 }
 
 // ---- fleet ----
+// Admin: move an aircraft by hand (e.g. after a flight was filed on the website)
+function moveBox(f) {
+  var old = document.querySelector('.modal-bg'); if (old) old.remove();
+  var name = f.reg.replace(/\s*\(.*\)\s*$/, '');
+  var inp = el('input', { id: 'mvIcao', maxlength: '4', placeholder: 'ICAO', autocomplete: 'off', style: 'height:44px;font-size:18px;width:100%;box-sizing:border-box;text-transform:uppercase' });
+  var err = el('div', { cls: 'err' });
+  var move = el('button', { type: 'button', cls: 'btn primary', text: 'Move' });
+  var home = el('button', { type: 'button', cls: 'btn ghost', text: 'Back to ' + f.home });
+  var bg = el('div', { cls: 'modal-bg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mvTitle' }, [el('div', { cls: 'modal blue' }, [
+    el('h2', { id: 'mvTitle', text: 'Move ' + name }),
+    el('div', { cls: 'muted', text: 'Now parked at ' + f.parked + '. Use this when a flight was filed on the website instead of the app.' }),
+    el('div', { cls: 'f' }, [el('label', { 'for': 'mvIcao', text: 'New parking (ICAO)' }), inp]),
+    el('div', { cls: 'muted', style: 'font-size:13px', text: 'The next flight completed in the app moves it as usual.' }),
+    err,
+    el('div', { cls: 'row', style: 'justify-content:space-between;gap:8px' }, [home,
+      el('div', { cls: 'row', style: 'gap:8px' }, [el('button', { type: 'button', cls: 'btn ghost', text: 'Cancel', onclick: function () { close(); } }), move])])
+  ])]);
+  function close() { bg.remove(); document.removeEventListener('keydown', esc); }
+  function esc(e) { if (e.key === 'Escape') close(); }
+  function go(icao) {
+    move.disabled = home.disabled = true;
+    api('adminMoveAircraft', [f.reg, icao], function (d) { close(); toast(name + ' is now parked at ' + (icao === 'HOME' ? f.home : icao) + '.', true); DATA = d; render(); },
+      function (e) { move.disabled = home.disabled = false; err.textContent = (e && e.message) || String(e); });
+  }
+  move.addEventListener('click', function () {
+    var v = inp.value.trim().toUpperCase();
+    if (!/^[A-Z]{4}$/.test(v)) { err.textContent = 'Write the ICAO code with 4 letters, for example ESSA.'; inp.focus(); return; }
+    go(v);
+  });
+  home.addEventListener('click', function () { go('HOME'); });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') move.click(); });
+  document.addEventListener('keydown', esc);
+  document.body.appendChild(bg); inp.focus();
+}
 function renderFleet() {
   var box = $('fBody'); box.innerHTML = '';
   var types = []; DATA.fleet.forEach(function (f) { if (types.indexOf(f.type) < 0) types.push(f.type); });
   types.forEach(function (t) {
     var grid = el('div', { cls: 'fleetgrid' });
     DATA.fleet.filter(function (f) { return f.type === t; }).forEach(function (f) {
-      var planned = !!f.nextMission;
+      var n = nextBooking(f.reg), planned = !!n;
       grid.appendChild(el('article', { cls: 'card ac' }, [
-        el('div', { cls: 'row', style: 'justify-content:space-between' }, [el('b', { text: f.reg, style: 'color:#0B2545' }),
+        el('div', { cls: 'head' }, [el('div', {}, [el('b', { text: f.reg.replace(/\s*\(.*\)\s*$/, ''), style: 'color:#fff' }), (f.reg.match(/\(([^)]*)\)/) || [])[1] ? el('div', { cls: 'serial', text: f.reg.match(/\(([^)]*)\)/)[1] }) : null]),
           f.status === 'Airborne' ? pill('AIRBORNE') : planned ? pill('PLANNED') : el('span', { cls: 'pill p-ground', text: 'On ground' })]),
-        el('div', {}, [el('span', { cls: 'icao', text: f.parked }), el('span', { cls: 'muted', text: '  parked · home ' + f.home })]),
+        el('div', {}, [el('span', { cls: 'icao', text: f.parked }), el('span', { cls: 'muted', style: 'white-space:nowrap;display:inline-block;margin-left:6px', text: 'parked · home ' + f.home })]),
+        DATA.me && DATA.me.admin ? el('button', { type: 'button', cls: 'btn ghost', text: 'Move aircraft', style: 'height:32px;font-size:13px;align-self:flex-start', onclick: function () { moveBox(f); } }) : null,
         el('div', { cls: 'next' + (planned ? ' on' : '') }, [el('span', { cls: 'label', text: 'Next booking' }),
-          el('span', { text: planned ? f.nextMission + ' · ' + f.nextDate + (f.nextWindow ? ' · ' + f.nextWindow : '') : 'Nothing planned' })])
+          el('span', { text: planned ? n.cargoId + ' · ' + n.date + (n.window ? ' · ' + n.window : '') : 'Nothing planned' })])
       ]));
     });
     box.appendChild(el('section', {}, [el('h2', { text: t }), grid]));
   });
 }
 
+// ---- Your flight (MSFS 2024 through the desktop app) ----
+// The desktop app (1.3.0 and newer) reads MSFS 2024 with SimConnect and calls window.__vswafSim(state) once a second.
+// The page works out the route, distance, time left and position from the booking and the airport list above.
+var SIM = null, simAt = 0, simTargetKey = '', landAnimated = '';
+var DESKTOP_VER = (navigator.userAgent.match(/vSWAF-Desktop\/(\d+)\.(\d+)/) || []).slice(1).map(Number);
+var SIM_APP = DESKTOP_VER.length === 2 && (DESKTOP_VER[0] > 1 || (DESKTOP_VER[0] === 1 && DESKTOP_VER[1] >= 3));
+var PHASE_NAMES = ['Parked', 'Taxi out', 'Departure', 'Climb', 'En route', 'Descent', 'Approach', 'Taxi in', 'On block'];
+var WM_LOGO = '<svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#FCD116"/><circle cx="20" cy="20" r="16.6" fill="#005B99"/><path d="M8.10 13.40 L11.00 15.30 L13.10 13.40 L15.20 15.30 L18.10 13.40 L16.50 19.70 L9.70 19.70 Z M21.90 13.40 L24.80 15.30 L26.90 13.40 L29.00 15.30 L31.90 13.40 L30.30 19.70 L23.50 19.70 Z M15.00 23.90 L17.90 25.80 L20.00 23.90 L22.10 25.80 L25.00 23.90 L23.40 30.20 L16.60 30.20 Z" fill="#FCD116"/></svg>';
+var PLANE_SVG = '<svg viewBox="0 0 64 64" width="30" height="30" style="transform:rotate(90deg);display:block" aria-hidden="true"><path fill="#FECB00" d="M30 4c-1.6 0-2.6 2-2.6 5v14L6 31v5l21.4-4.5V48l-6 4.5V56l8.6-2 2 .6 2-.6 8.6 2v-3.5l-6-4.5V31.5L58 36v-5L36.6 23V9c0-3-1-5-2.6-5h-4z"/></svg>';
+var COUNTRY = { ES: 'Sweden', EN: 'Norway', EF: 'Finland', EK: 'Denmark', BI: 'Iceland', BG: 'Greenland', ED: 'Germany', ET: 'Germany',
+  EH: 'the Netherlands', EB: 'Belgium', EL: 'Luxembourg', EG: 'the United Kingdom', EI: 'Ireland', LF: 'France', LE: 'Spain', GC: 'Spain',
+  LP: 'Portugal', LI: 'Italy', LS: 'Switzerland', LO: 'Austria', LK: 'Czechia', LZ: 'Slovakia', LH: 'Hungary', EP: 'Poland', EE: 'Estonia',
+  EV: 'Latvia', EY: 'Lithuania', LJ: 'Slovenia', LD: 'Croatia', LB: 'Bulgaria', LR: 'Romania', LG: 'Greece', LT: 'Türkiye', BK: 'Kosovo',
+  UG: 'Georgia', UD: 'Armenia', OA: 'Afghanistan', OR: 'Iraq', OJ: 'Jordan', OL: 'Lebanon', OM: 'the UAE', VI: 'India', RJ: 'Japan',
+  PA: 'Alaska', TN: 'Sint Maarten', MT: 'Haiti', GA: 'Mali' };
+function countryOf(icao) { icao = String(icao || ''); if (icao[0] === 'K') return 'the United States'; if (icao[0] === 'C') return 'Canada'; return COUNTRY[icao.slice(0, 2)] || ''; }
+function D(t, c, x, kids) { var e = el(t, { cls: c || '', text: x }); (kids || []).forEach(function (k) { if (k) e.appendChild(typeof k === 'string' ? document.createTextNode(k) : k); }); return e; }
+function kv(k, v, sub) { return D('div', '', null, [D('div', 'k', k), D('div', 'v', v), D('div', 's', sub || ' ')]); }
+function zt(iso) { return iso ? new Date(iso).toISOString().slice(11, 16) + 'Z' : ''; }
+function mins(m) { m = Math.max(0, Math.round(m)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; }
+function saab() { return load('vswafStyle') === 'saab'; }
+
+window.__vswafSim = function (st) {
+  SIM = st; simAt = Date.now();
+  simNav();
+  if (page === 'live' && DATA) renderLive();
+};
+setInterval(function () { if (SIM && Date.now() - simAt > 6000) { SIM = null; simNav(); if (page === 'live' && DATA) renderLive(); } }, 3000);
+
+function simNav() {
+  var on = !!(SIM && SIM.connected);
+  $('liveNav').classList.toggle('hidden', !SIM_APP);
+  $('simStat').classList.toggle('hidden', !SIM_APP);
+  $('simDot').classList.toggle('on', on); $('simDot2').classList.toggle('on', on);
+  $('simText').textContent = on ? 'MSFS 2024 connected' : 'MSFS 2024 not running';
+}
+
+// The booking the pilot is flying: their Airborne one, otherwise their next Planned one.
+function activeBooking() {
+  if (!DATA) return null;
+  var mine = DATA.log.filter(function (l) { return isMine(l) && (l.status === 'Airborne' || l.status === 'Planned'); });
+  var air = mine.filter(function (l) { return l.status === 'Airborne'; })[0];
+  if (air) return air;
+  var today = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  return mine.filter(function (l) { return l.date >= today; }).sort(function (a, b) { return (a.date + a.window) < (b.date + b.window) ? -1 : 1; })[0] || null;
+}
+function routeOf(l) {
+  if (!l) return { dep: '', arr: '', depName: '', arrName: '' };
+  var f = DATA.fleet.filter(function (x) { return x.reg === l.reg; })[0];
+  var free = isFree(l.cargoId) || isCheck(l.cargoId) || !l.dep || l.dep === '—';
+  var dep = String(l.status === 'Airborne' && l.flightDep ? l.flightDep : (free ? (f ? f.parked : '') : l.dep) || '').toUpperCase();
+  var arr = String(free ? (l.ferried || '') : (l.dst || '')).toUpperCase();
+  if (l.status === 'Airborne' && free && f) dep = dep || f.parked;
+  var m = DATA.missions.filter(function (x) { return x.id === l.cargoId; })[0];
+  return { dep: dep, arr: arr === 'ZZZZ' ? '' : arr, depName: m && !free ? m.depName : '', arrName: m && !free ? m.dstName : '' };
+}
+function sendSimTarget(l, r) {
+  var key = l ? rowKey(l) + '|' + r.dep + '|' + r.arr : '';
+  if (!SIM_APP || key === simTargetKey) return;
+  simTargetKey = key;
+  var q = '?k=' + encodeURIComponent(l ? l.deliveryId : '') + (APT[r.arr] ? '&d=' + APT[r.arr].join(',') : '') + (APT[r.dep] ? '&s=' + APT[r.dep].join(',') : '');
+  desktopCmd('sim-target' + q);
+}
+function landRating(fpm) { return fpm >= -150 ? ['SMOOTH', '#34D399'] : fpm >= -300 ? ['GOOD', '#A3E635'] : fpm >= -450 ? ['FIRM', '#FECB00'] : ['HARD', '#F87171']; }
+function heroTop(title, sub, liveText, off) {
+  var h = D('div', 'hero');
+  var wm = D('div', 'wm'); wm.innerHTML = WM_LOGO; h.appendChild(wm);
+  var t = D('div', 'bigt');
+  if (saab()) t.textContent = 'SAAB'; else { t.appendChild(document.createTextNode('VIRTUAL ')); t.appendChild(D('span', '', 'SWEDISH')); t.appendChild(document.createTextNode(' AIR FORCE')); }
+  h.appendChild(D('div', 'brandrow', null, [D('div', '', null, [title || t, D('div', 'subt', sub)]), liveText ? D('div', 'live' + (off ? ' off' : ''), null, [el('i'), liveText]) : null]));
+  h.appendChild(D('div', 'gold'));
+  return h;
+}
+
+function renderLive() {
+  var s = $('live'); s.innerHTML = '';
+  if (!SIM_APP) {
+    s.appendChild(heroTop(null, (saab() ? 'Corporate flight operations' : 'Flight operations') + ' · Your flight'));
+    s.lastChild.appendChild(D('div', 'off2', null, [D('div', '', null, [D('h3', '', 'DESKTOP APP ONLY'),
+      D('div', 'empty', 'Your flight reads MSFS 2024 and only works in the vSWAF Mission Board desktop app (version 1.3.0 or newer).')])]));
+    return;
+  }
+  var b = activeBooking(), r = routeOf(b);
+  sendSimTarget(b, r);
+  var on = !!(SIM && SIM.connected && SIM.t);
+  var clock = new Date().toISOString().slice(11, 19) + 'Z';
+  if (!on) return renderLiveOff(s, b, r);
+  var t = SIM.t, f = SIM.flight || {}, ph = f.phase || 0, air = !!f.airborneAt && !f.landedAt;
+  var P = [t.lat, t.lon], A = APT[r.arr], Dp = APT[r.dep];
+  var total = A && Dp ? distNm(Dp, A) : 0, togo = A ? distNm(P, A) : 0;
+  var flown = total ? Math.max(0, Math.min(total, total - togo)) : 0, frac = f.landedAt || f.done ? 1 : total ? flown / total : 0;
+  if (!f.offAt) frac = 0;
+  var left = air && A ? togo / Math.max(t.gs, 140) * 60 + (ph < 6 ? 5 : 0) : 0;
+  var ab = f.airborneAt ? ((f.landedAt ? Date.parse(f.landedAt) : Date.now()) - Date.parse(f.airborneAt)) / 60000 : 0;
+  // nearest known airport, and the country it is in
+  var near = null;
+  Object.keys(APT).forEach(function (k) { var d = distNm(P, APT[k]); if (!near || d < near.d) near = { icao: k, d: d }; });
+  var pos = t.onGround && near && near.d < 5 ? ['At ' + near.icao, 'On the ground'] :
+    t.onGround ? ['On the ground', near ? 'Nearest ' + near.icao + ' · ' + Math.round(near.d) + ' nm' : ''] :
+    near ? [near.d < 150 && countryOf(near.icao) ? 'Over ' + countryOf(near.icao) : 'En route', 'Nearest ' + near.icao + ' · ' + Math.round(near.d) + ' nm'] : ['En route', ''];
+  var altTxt = t.onGround ? 'GND' : t.alt >= 18000 ? 'FL' + String(Math.round(t.alt / 100)).padStart(3, '0') : fmt(Math.round(t.alt / 10) * 10) + ' ft';
+  var altSub = t.onGround ? (pos[0].indexOf('At ') === 0 ? pos[0].slice(3) : '') : t.alt >= 18000 ? fmt(Math.round(t.alt / 100) * 100) + ' ft' + (t.mach > 0.4 ? ' · M' + t.mach.toFixed(2) : '') : fmt(Math.round(t.agl / 10) * 10) + ' ft AGL';
+  var gsSub = ['Parked', 'Taxiing', 'Take-off', 'Climbing', 'Cruise', 'Descending', f.landedAt ? 'Landing roll' : 'Approach', 'Taxiing', 'Parked'][ph];
+  var vs = Math.round(t.vs / 10) * 10, vsTxt = t.onGround ? '0 fpm' : (vs > 0 ? '+' : vs < 0 ? '−' : '') + fmt(Math.abs(vs)) + ' fpm';
+  var vsSub = t.onGround ? 'On ground' : f.label || (Math.abs(t.vs) < 300 ? 'Level' : t.vs > 0 ? 'Climbing' : 'Descending');
+
+  var h = heroTop(null, (saab() ? 'Corporate flight operations' : 'Flight operations') + ' · Your flight', 'LIVE · MSFS 2024 · ' + clock);
+  var line = D('div', 'line', null, [el('b', { style: 'width:' + (frac * 100).toFixed(2) + '%' })]);
+  if (f.offAt) { var pl = el('span', { cls: 'pl', style: 'left:' + (Math.min(frac, 0.985) * 100).toFixed(2) + '%' }); pl.innerHTML = PLANE_SVG; line.appendChild(pl); }
+  var what = b ? [b.callsign, b.deliveryId, b.reg.replace(/\s*\(.*\)\s*$/, '') + ' (' + b.type.replace(/\s*\(.*\)\s*$/, '') + ')'].filter(Boolean).join(' · ') : (t.atcId || t.title || 'No booking');
+  var under = f.landedAt || f.done ? (total ? fmt(Math.round(total)) + ' nm flown · arrived' : 'Arrived') : total ? fmt(Math.round(flown)) + ' nm flown · ' + fmt(Math.round(togo)) + ' nm to go' : (A ? fmt(Math.round(togo)) + ' nm to go' : (b ? 'Destination not in the airport list' : 'Book a flight to see the route'));
+  var etaTxt = f.landedAt ? 'landed ' + zt(f.landedAt) : air && A ? 'ETA ' + new Date(Date.now() + left * 60000).toISOString().slice(11, 16) + 'Z' : '';
+  var body = D('div', 'Dk d2', null, [
+    D('div', 'hdr', null, [
+      D('div', '', null, [D('div', 'apt', r.dep || '—'), D('div', 'an', [r.depName, f.offAt ? 'off ' + zt(f.offAt) : ''].filter(Boolean).join(' · ')),
+        f.airborneAt ? D('div', 'eta dep', null, [el('b', { text: mins(ab) }), ' airborne']) : null]),
+      D('div', 'mid', null, [D('div', '', what), line, D('div', '', under)]),
+      D('div', '', null, [D('div', 'apt', r.arr || '—'), D('div', 'an', [r.arrName, etaTxt].filter(Boolean).join(' · ')),
+        air && A ? D('div', 'eta', null, [el('b', { text: mins(left) }), ' to arrival']) : null])]),
+    D('div', 'tl', null, PHASE_NAMES.map(function (p, i) {
+      var tm = f.times && f.times[i] ? zt(f.times[i]) : '';
+      return D('div', i < ph || (f.done && i === 8) ? 'd' : i === ph ? 'n' : '', null, [D('div', 'p', p), D('div', 't', i === ph && !f.done ? 'now' : tm || '–')]);
+    })),
+    D('div', 'grid', null, [kv('Altitude', altTxt, altSub), kv('Ground speed', Math.round(t.gs) + ' kt', gsSub), kv('Vertical speed', vsTxt, vsSub), kv('Position', pos[0], pos[1]),
+      kv('Off-block', f.offAt ? zt(f.offAt) : '--:--'), kv('Airborne', f.airborneAt ? zt(f.airborneAt) : '--:--'), kv('Landed', f.landedAt ? zt(f.landedAt) : '--:--'), kv('On-block', f.onAt ? zt(f.onAt) : '--:--')])
+  ]);
+  if (f.landing) {
+    var rt = landRating(f.landing.fpm), pct = Math.min(100, Math.abs(f.landing.fpm) / 600 * 100);
+    var land = D('div', 'land' + (landAnimated !== f.landing.at ? ' anim' : ''), null, [
+      D('div', '', null, [D('div', 'k', 'LANDING RATE'), D('div', 'big', null, [(f.landing.fpm < 0 ? '−' : '') + Math.abs(f.landing.fpm), el('small', { text: 'fpm' })])]),
+      D('div', '', null, [D('div', 'k', 'G-FORCE'), D('div', 'big', null, [Number(f.landing.g).toFixed(2), el('small', { text: 'G' })])]),
+      D('div', '', null, [D('div', 'k', 'RATING'), el('div', { cls: 'tag', text: rt[0], style: 'background:' + rt[1] })]),
+      D('div', 'scale', null, [D('div', 'k', 'TOUCHDOWN' + (r.arr ? ' · ' + r.arr : '') + ' · ' + zt(f.landing.at)),
+        D('div', 'bar', null, [el('i', { style: 'left:' + pct + '%' })]),
+        D('div', 'lbls', null, ['0', '−150', '−300', '−450', '−600 fpm'].map(function (x) { return el('span', { text: x }); }))])]);
+    landAnimated = f.landing.at;
+    body.appendChild(land);
+  }
+  if (f.done && b) {
+    body.appendChild(D('div', 'donebar', null, [D('span', '', 'On block at ' + zt(f.onAt) + '. Log the flight to finish ' + b.deliveryId + '.'),
+      el('button', { type: 'button', cls: 'btnY', text: 'Complete ' + b.deliveryId, onclick: function () { completeFromSim(b); } })]));
+  }
+  h.appendChild(body); s.appendChild(h);
+}
+
+function renderLiveOff(s, b, r) {
+  var h = heroTop(null, (saab() ? 'Corporate flight operations' : 'Flight operations') + ' · No flight in progress', 'MSFS 2024 NOT RUNNING', true);
+  var A = APT[r.arr], Dp = APT[r.dep], f = b ? DATA.fleet.filter(function (x) { return x.reg === b.reg; })[0] : null;
+  var reg = b ? b.reg.replace(/\s*\(.*\)\s*$/, '') : '';
+  var body = D('div', 'Dk d2');
+  if (b) {
+    body.appendChild(D('div', 'hdr', null, [
+      D('div', '', null, [D('div', 'k', 'NEXT FLIGHT · ' + b.date + (b.window ? ' ' + b.window + 'Z' : '')), D('div', 'apt', r.dep || '—'), D('div', 'an', r.depName)]),
+      D('div', 'mid', null, [D('div', '', [b.callsign, b.deliveryId, reg + ' (' + b.type.replace(/\s*\(.*\)\s*$/, '') + ')'].filter(Boolean).join(' · ')), D('div', 'line'),
+        D('div', '', [A && Dp ? fmt(Math.round(distNm(Dp, A))) + ' nm' : '', b.cargo, b.qty ? b.qty + ' kg' : ''].filter(Boolean).join(' · '))]),
+      D('div', '', null, [D('div', 'apt', r.arr || '—'), D('div', 'an', r.arrName)])]));
+  }
+  var step = function (ok, n, txt) { return D('div', ok ? 'ok' : '', null, [el('b', { cls: 'n', text: ok ? '✓' : String(n) }), D('span', '', txt)]); };
+  var parkedOk = !!(b && f && r.dep && String(f.parked).toUpperCase() === r.dep);
+  var last = DATA.log.filter(function (l) { return isMine(l) && l.status === 'Completed'; }).slice(-1)[0];
+  body.appendChild(D('div', 'off2', null, [
+    D('div', '', null, [D('h3', '', 'GET READY'), D('div', 'steps', null, b ? [
+      step(true, 1, 'Flight booked: ' + b.deliveryId),
+      step(parkedOk, 2, f ? reg + ' is parked at ' + f.parked : 'Aircraft ' + reg),
+      step(false, 3, 'Start MSFS 2024 and spawn at ' + (r.dep || 'the departure') + ' in ' + (/^[AEIOU]/i.test(b.type) ? 'an ' : 'a ') + b.type.replace(/\s*\(.*\)\s*$/, '')),
+      step(false, 4, 'Release the parking brake – the flight starts by itself')] : [
+      step(false, 1, 'Book a mission'), step(false, 2, 'Start MSFS 2024 and spawn at the departure'), step(false, 3, 'Release the parking brake – the flight starts by itself')])]),
+    D('div', '', null, [D('h3', '', 'LAST FLIGHT'), last ? D('div', 'last', null, [
+      kv('Route', routeText(last) || '—'), kv('Callsign', last.callsign || '—'),
+      kv('Block', last.offBlock && last.onBlock ? last.offBlock + '–' + last.onBlock + 'Z' : '—'),
+      kv('Landing', last.landing ? last.landing.split('|')[0].replace('-', '−') + ' fpm' : '—')]) : D('div', 'empty', 'No completed flights yet.'),
+      el('button', { type: 'button', cls: 'btnY', text: 'Open Pilot Log', onclick: function () { show('log'); } })])]));
+  h.appendChild(body); s.appendChild(h);
+}
+
+// The flight MSFS just finished (on block within the last 12 hours), if any.
+function simDone() {
+  if (!SIM) return null;
+  var f = SIM.flight && SIM.flight.done ? SIM.flight : SIM.last;
+  if (!f || !f.onAt || Date.now() - Date.parse(f.onAt) > 12 * 3600e3) return null;
+  return f;
+}
+function completeFromSim(b) {
+  completeBox({ id: b.deliveryId || b.cargoId, line: [b.callsign, b.reg, routeText(b)].filter(Boolean).join(' · ') }, function (fd, close, fail) {
+    api('updateStatus', [b.row, 'Completed', b.ferried, rowKey(b), fd],
+      function (d) { close(); toast(b.deliveryId + ' is Completed and logged.', true); DATA = d; render(); }, fail);
+  });
+}
+
+// ---- Stats ----
+var stTab = load('vswafStatsTab') === 'all' ? 'all' : 'mine', stPeriod = load('vswafStatsPeriod') === 'all' ? 'all' : 'month';
+function tog(opts, cur, cb, sm) {
+  return D('div', 'tog' + (sm ? ' sm' : ''), null, opts.map(function (o) {
+    return el('button', { type: 'button', cls: o[0] === cur ? 'on' : '', text: o[1], 'aria-pressed': String(o[0] === cur), onclick: function () { cb(o[0]); } });
+  }));
+}
+function srow(a, b, me) { return D('div', 'srow' + (me ? ' me' : ''), null, [el('span', { text: a }), el('b', { text: b })]); }
+function monthName(ym) { var m = String(ym || '').split('-'); return m.length === 2 ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+m[1] - 1] + ' ' + m[0] : ''; }
+function fpmTxt(v) { return (v < 0 ? '−' : '') + Math.abs(v) + ' fpm'; }
+
+function renderStats() {
+  var s = $('stats'); s.innerHTML = '';
+  var st = DATA.stats || { mine: {}, all: {}, boards: { month: {}, all: {} }, month: '' }, me = st.mine || {};
+  var h = D('div', 'hero');
+  var wm = D('div', 'wm'); wm.innerHTML = WM_LOGO; h.appendChild(wm);
+  var title = D('div', 'bigt');
+  if (stTab === 'mine') { title.appendChild(document.createTextNode('PILOT ')); title.appendChild(D('span', '', 'STATS')); }
+  else { title.appendChild(document.createTextNode(saab() ? 'SAAB ' : 'vSWAF ')); title.appendChild(D('span', '', 'STATS')); }
+  var sub = stTab === 'mine' ? (DATA.me.name + (me.since ? ' · since ' + monthName(me.since) : '')) : 'All pilots · all missions';
+  h.appendChild(D('div', 'brandrow', null, [D('div', '', null, [title, D('div', 'subt', sub)]),
+    D('div', '', null, [tog([['mine', 'MY STATS'], ['all', 'ALL PILOTS']], stTab, function (v) { stTab = v; store('vswafStatsTab', v); renderStats(); })])]));
+  h.lastChild.lastChild.style.marginLeft = 'auto';
+  h.appendChild(D('div', 'gold'));
+  var body = D('div', 'Dk');
+  if (stTab === 'mine') statsMine(body, me, st); else statsAll(body, st);
+  h.appendChild(body); s.appendChild(h);
+}
+function tile(k, v, sub) { return D('div', '', null, [D('div', 'k', k), D('div', 'v', v), D('div', 's', sub || ' ')]); }
+function statsMine(body, me, st) {
+  var earth = me.nm ? (me.nm / 21600).toFixed(1) + ' × around the Earth' : '';
+  var allKg = (st.all && st.all.kg) || 0;
+  body.appendChild(D('div', 'st4', null, [
+    tile('Flight hours', mins(me.min || 0), (me.n || 0) + ' flights'),
+    tile('Distance', fmt(me.nm || 0) + ' nm', earth),
+    tile('Cargo moved', fmt(me.kg || 0) + ' kg', allKg ? Math.round((me.kg || 0) / allKg * 100) + '% of all cargo' : ''),
+    tile('Longest flight', me.longest ? mins(me.longest.min) : '–', me.longest ? me.longest.dep + ' → ' + me.longest.arr + (me.longest.nm ? ' · ' + fmt(me.longest.nm) + ' nm' : '') : '')]));
+  var land = me.land || [], avg = land.length ? Math.round(land.reduce(function (a, b) { return a + b; }, 0) / land.length) : null;
+  var left = D('div');
+  left.appendChild(D('div', 'row', null, [
+    D('div', '', null, [D('div', 'k', 'BEST LANDING'), me.best ? el('div', { cls: 'bigN', text: (me.best.fpm < 0 ? '−' : '') + Math.abs(me.best.fpm), style: 'color:#34D399' }) : D('div', 'bigN', '–'),
+      D('div', 's', me.best ? [me.best.type, me.best.apt, me.best.date].filter(Boolean).join(' · ') : 'Fly with MSFS 2024 connected')]),
+    D('div', '', null, [D('div', 'k', 'AVERAGE'), D('div', 'bigN', avg === null ? '–' : (avg < 0 ? '−' : '') + Math.abs(avg)), D('div', 's', 'last ' + land.length + ' landings')]),
+    D('div', '', null, [D('div', 'k', 'SMOOTH STREAK'), el('div', { cls: 'bigN', text: String(me.streak || 0), style: 'color:#FECB00' }), D('div', 's', 'in a row · best ' + (me.bestStreak || 0))])]));
+  left.firstChild.style.cssText = 'gap:44px;align-items:flex-end';
+  left.appendChild(el('div', { cls: 'k', text: 'LAST ' + land.length + ' LANDINGS', style: 'margin:26px 0 10px' }));
+  if (land.length) {
+    var cnt = { SMOOTH: 0, GOOD: 0, FIRM: 0, HARD: 0 };
+    left.appendChild(D('div', 'bars', null, land.map(function (v) {
+      var r = landRating(v); cnt[r[0]]++;
+      return el('div', { title: fpmTxt(v) }, [el('i', { style: 'height:' + Math.min(120, Math.abs(v) / 600 * 120) + 'px;background:' + r[1] })]);
+    })));
+    left.appendChild(D('div', 'legend', null, [['SMOOTH', '#34D399', 'Smooth'], ['GOOD', '#A3E635', 'Good'], ['FIRM', '#FECB00', 'Firm'], ['HARD', '#F87171', 'Hard']].map(function (x) {
+      return D('span', '', null, [el('i', { style: 'background:' + x[1] }), x[2] + ' ' + cnt[x[0]]]);
+    })));
+  } else left.appendChild(D('div', 'empty', 'Your landings show up here after flights flown with MSFS 2024 connected to the desktop app.'));
+  var right = D('div', '', null, [D('div', 'k', 'FAVOURITES'),
+    srow('Most flown aircraft', me.type ? me.type.key + ' · ' + me.type.n + ' flights' : '–'),
+    srow('Most visited airport', me.apt ? me.apt.key + ' · ' + me.apt.n + ' visits' : '–'),
+    srow('Favourite route', me.route ? me.route.key.replace('-', ' ⇄ ') + ' · ' + me.route.n + '×' : '–'),
+    srow('Countries visited', String(me.countries || 0)),
+    srow('Highest G on landing', me.maxG ? Number(me.maxG.g).toFixed(2) + ' G' : '–')]);
+  right.appendChild(boards(st, true));
+  body.appendChild(D('div', 'st2', null, [left, right]));
+}
+function boards(st, landingOnly) {
+  var b = (st.boards || {})[stPeriod] || {}, when = stPeriod === 'all' ? 'ALL TIME' : monthName(st.month).split(' ')[0].toUpperCase();
+  var wrap = D('div');
+  wrap.appendChild(D('div', 'row', null, [D('div', 'k', landingOnly ? 'BEST LANDINGS' : 'LEADERBOARDS'),
+    tog([['month', 'THIS MONTH'], ['all', 'ALL TIME']], stPeriod, function (v) { stPeriod = v; store('vswafStatsPeriod', v); renderStats(); }, true)]));
+  wrap.firstChild.style.cssText = 'justify-content:space-between;margin:' + (landingOnly ? '24px' : '0') + ' 0 6px';
+  var list = function (title, arr, fmtv) {
+    wrap.appendChild(el('div', { cls: 'k', text: title + ' · ' + when, style: 'margin:14px 0 4px' }));
+    if (!arr || !arr.length) { wrap.appendChild(D('div', 'empty', 'Nothing yet.')); return; }
+    arr.forEach(function (p, i) { wrap.appendChild(srow((i + 1) + ' · ' + p.name, fmtv(p.v), p.me)); });
+  };
+  var landFmt = function (v) { return fpmTxt(v.fpm) + (v.type ? ' · ' + v.type : ''); };
+  if (landingOnly) { list('BEST LANDING', b.best, landFmt); return wrap; }
+  list('MOST CARGO MOVED', b.kg, function (v) { return fmt(v) + ' kg'; });
+  list('MOST HOURS', b.min, function (v) { return mins(v); });
+  list('BEST LANDING', b.best, landFmt);
+  return wrap;
+}
+function statsAll(body, st) {
+  var ms = DATA.missions.filter(function (m) { return !noCargo(m.id); });
+  var total = 0, remaining = 0;
+  ms.forEach(function (m) { total += m.weight; remaining += Math.max(0, m.remaining); });
+  var active = 0;
+  DATA.log.forEach(function (l) { if (!noCargo(l.cargoId) && (l.status === 'Planned' || l.status === 'Airborne')) active += Number(l.qtyNum) || 0; });
+  var booked = total - remaining, delivered = Math.max(0, booked - active);
+  var pd = total ? Math.round(delivered / total * 100) : 0, pb = total ? Math.round(Math.min(active, total) / total * 100) : 0;
+  var a = st.all || {};
+  body.appendChild(el('div', { style: 'padding:24px 34px;border-bottom:1px solid #1B3554' }, [
+    D('div', 'row', null, [D('div', '', null, [D('div', 'k', 'CARGO DELIVERED'), D('div', 'bigN', null, [fmt(delivered), el('small', { text: 'of ' + fmt(total) + ' kg' })])]),
+      el('div', { cls: 'bigN', text: pd + '%', style: 'color:#FECB00;margin-left:auto' })]),
+    el('div', { style: 'height:12px;border-radius:6px;background:#1B3554;margin-top:14px;overflow:hidden;display:flex', role: 'img', 'aria-label': pd + '% of all cargo delivered' },
+      [el('i', { style: 'width:' + pd + '%;background:#FECB00' }), el('i', { style: 'width:' + pb + '%;background:#FECB0055' })]),
+    D('div', 's', pd + '% delivered · ' + pb + '% booked or airborne · ' + fmt(remaining) + ' kg still waiting')]));
+  body.lastChild.firstChild.style.alignItems = 'flex-end';
+  body.appendChild(D('div', 'st4', null, [
+    tile('Flights', fmt(a.n || 0), (a.nMonth || 0) + ' this month'), tile('Flight hours', fmt(Math.round((a.min || 0) / 60)) + ' h', 'all pilots'),
+    tile('Distance', fmt(a.nm || 0) + ' nm', a.nm ? (a.nm / 21600).toFixed(1) + ' × around the Earth' : ''), tile('Active pilots', String(a.active || 0), 'flew in ' + monthName(st.month).split(' ')[0])]));
+  // destinations, the same as before
+  var order = [], by = {};
+  ms.forEach(function (m) {
+    var k = m.dst === 'ZZZZ' ? 'ZZZZ|' + m.dstName : m.dst;
+    if (!by[k]) { by[k] = { icao: m.dst, name: m.dstName, w: 0, r: 0 }; order.push(k); }
+    by[k].w += m.weight; by[k].r += Math.max(0, m.remaining);
+  });
+  order.sort(function (x, y) { return (x.indexOf('ZZZZ') === 0) - (y.indexOf('ZZZZ') === 0); });
+  var left = D('div', '', null, [D('div', 'k', 'DESTINATIONS · BOOKED')]);
+  left.firstChild.style.marginBottom = '6px';
+  order.forEach(function (k) {
+    var d = by[k], p = d.w ? Math.round((d.w - d.r) / d.w * 100) : 0, c = p >= 100 ? '#34D399' : '#FECB00';
+    left.appendChild(D('div', 'dest', null, [el('span', { cls: 'm', text: d.icao, style: 'color:#fff' }), el('span', { text: d.name }), el('span', { cls: 'm w', text: fmt(d.w) + ' kg', style: 'text-align:right;color:#8BA2BF' }),
+      D('span', 'bar', null, [el('i', { style: 'width:' + p + '%;background:' + c })]), el('span', { cls: 'm', text: p + '%', style: 'text-align:right;color:' + (p >= 100 ? '#34D399' : '#fff') })]));
+  });
+  body.appendChild(D('div', 'st2', null, [left, D('div', '', null, [boards(st, false)])]));
+}
+
+// ---- Style (Settings): vSWAF or Saab ----
+function applyStyle() {
+  var on = saab();
+  document.body.classList.toggle('saab', on);
+  $('brandName').textContent = on ? 'SAAB' : 'vSWAF';
+  $('brandSub').textContent = on ? 'Flight Ops' : 'Mission Board';
+}
+function styleChooser() {
+  var cur = saab() ? 'saab' : 'vswaf';
+  var opt = function (id, name, sub, bg, accent) {
+    var on = id === cur;
+    return el('button', { type: 'button', 'aria-pressed': String(on), style: 'all:unset;cursor:pointer;flex:1;min-width:180px;border:2px solid ' + (on ? '#FECB00' : '#1B3554') + ';border-radius:12px;padding:12px;background:#0A1A2E',
+      onclick: function () { store('vswafStyle', id); applyStyle(); settingsShown = false; renderSettings(); } }, [
+      el('div', { style: 'height:70px;border-radius:8px;background:' + bg + ';margin-bottom:10px;position:relative;overflow:hidden', 'aria-hidden': 'true' }, [
+        el('div', { style: 'position:absolute;left:10px;top:12px;width:60%;height:7px;border-radius:3px;background:' + accent }),
+        el('div', { style: 'position:absolute;left:10px;top:28px;width:40%;height:5px;border-radius:3px;background:#ffffff66' }),
+        el('div', { style: 'position:absolute;left:10px;right:10px;bottom:14px;height:3px;border-radius:2px;background:#ffffff33' }, [el('i', { style: 'display:block;width:55%;height:100%;background:' + accent })])]),
+      el('div', { style: 'display:flex;align-items:center;gap:8px' }, [
+        el('span', { style: 'width:16px;height:16px;border-radius:50%;border:2px solid ' + (on ? '#FECB00' : '#5F7896') + ';display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box' },
+          on ? [el('i', { style: 'width:8px;height:8px;border-radius:50%;background:#FECB00' })] : []),
+        el('b', { text: name, style: 'font-size:14px;color:#fff' })]),
+      el('div', { text: sub, style: 'font-size:12px;color:#8BA2BF;margin-top:4px' })]);
+  };
+  return el('div', { style: 'display:flex;flex-direction:column;gap:10px' }, [
+    el('div', { cls: 'label', text: 'Style' }),
+    el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap' }, [
+      opt('vswaf', 'vSWAF', 'Dark blue and yellow', 'radial-gradient(120% 140% at 0% 0%,#13406E,#0B2340 45%,#071628)', '#FECB00'),
+      opt('saab', 'Saab', 'Black and white', 'linear-gradient(180deg,#161616,#050505)', '#ffffff')]),
+    el('div', { cls: 'muted', style: 'font-size:13px', text: 'Changes how the whole app looks, only on this computer.' })]);
+}
+
 // ---- wiring ----
-document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { if (editRow) resetForm(); show(b.dataset.page); }); });
+document.querySelectorAll('nav button[data-page]').forEach(function (b) { b.addEventListener('click', function () { if (editRow) resetForm(); show(b.dataset.page); document.querySelector('nav').classList.remove('open'); $('menuBtn').setAttribute('aria-expanded', 'false'); }); });
+$('menuBtn').addEventListener('click', function () { var n = document.querySelector('nav'), o = n.classList.toggle('open'); this.setAttribute('aria-expanded', String(o)); });
 document.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.go); }); });
+document.querySelectorAll('[data-af]').forEach(function (b) { b.addEventListener('click', function () { adminF = b.dataset.af; renderAdmin(); }); });
 document.querySelectorAll('[data-logf]').forEach(function (b) { b.addEventListener('click', function () { logF = b.dataset.logf; renderLog(); }); });
 $('search').addEventListener('input', renderMissions);
 $('refresh').addEventListener('click', refresh);
 $('bMission').addEventListener('change', function () { $('bQty').value = ''; bookChanged(); });
 $('bQty').addEventListener('input', bookChanged);
+$('bDesc').addEventListener('input', bookChanged);
+$('bFerry').addEventListener('input', function () { if ($('bMission').value === 'CUSTOM') bookChanged(); });
 $('bDate').addEventListener('change', bookChanged);
 $('bWin').addEventListener('change', bookChanged);
+// Book b/w: type only the numbers, the dash appears by itself (1800 → 1800-, then 1800-1900).
+$('bWin').addEventListener('input', function (e) {
+  var d = this.value.replace(/\D/g, '').slice(0, 8);
+  var typing = e.inputType && e.inputType.indexOf('insert') === 0;
+  this.value = d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : (d.length === 4 && typing ? d + '-' : d);
+});
 $('bStatus').addEventListener('change', bookChanged);
 $('bAll').addEventListener('click', function () { var m = DATA.missions.filter(function (x) { return x.id === $('bMission').value; })[0]; if (m) { $('bQty').value = room(m); bookChanged(); } });
 $('bFerry').addEventListener('change', function () { $('bFerry').value = $('bFerry').value.trim().toUpperCase(); });
 $('bCall').addEventListener('change', function () { $('bCall').value = $('bCall').value.trim().toUpperCase(); });
-$('bCancel').addEventListener('click', function () { var was = editRow; resetForm(); show(was ? 'log' : 'missions'); });
+$('bCancel').addEventListener('click', function () { var was = editRow; resetForm(); show(was ? (editFrom === 'admin' ? 'admin' : 'log') : 'missions'); });
 $('bType').addEventListener('change', function () { bReg = ''; bookChanged(); });
 $('bookForm').addEventListener('submit', saveBooking);
 try { localStorage.removeItem('vswafCall'); localStorage.removeItem('vswafPilot'); } catch (e) {}  // old versions
+applyStyle(); simNav();
 $('logoutBtn').addEventListener('click', function () {
   var t = TOKEN; showLogin('');
   google.script.run.logout(t);
