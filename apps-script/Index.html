@@ -470,7 +470,7 @@ function isCheck(id) { return /^CHK-/i.test(String(id || '')); }
 function isTraining(id) { return /^TRN-/i.test(String(id || '')); }
 function isFree(id) { return id === 'FERRY' || id === 'CUSTOM'; }   // fly anywhere, no payload
 function noCargo(id) { return isFree(id) || isCheck(id) || isTraining(id); }
-function group(id) { return id === 'FERRY' ? 'Ferry' : id === 'CUSTOM' ? 'Custom' : isCheck(id) ? 'CHK' : isTraining(id) ? 'Training' : id.slice(0, 3) === 'HKP' ? 'HKP' : id.slice(0, 3) === 'VIP' ? 'VIP' : 'MSN'; }
+function group(id) { return id === 'FERRY' ? 'Ferry' : id === 'CUSTOM' ? 'Custom' : isCheck(id) ? 'CHK' : isTraining(id) ? 'Training' : id.slice(0, 5) === 'SAAB-' ? 'SAAB' : id.slice(0, 3) === 'HKP' ? 'HKP' : id.slice(0, 3) === 'VIP' ? 'VIP' : 'MSN'; }
 function toast(msg, ok) {
   var t = el('div', { cls: 'toast ' + (ok ? 'ok' : 'err'), text: msg, role: 'status' });
   document.body.appendChild(t); setTimeout(function () { t.remove(); }, 5000);
@@ -535,6 +535,7 @@ function show(p) {
 
 function render() {
   if (!DATA) return;
+  scopeData();
   if (page === 'live') renderLive();
   if (page === 'missions') renderMissions();
   if (page === 'book') renderBook();
@@ -550,16 +551,19 @@ function render() {
 function renderMissions() {
   var all = DATA.missions.filter(function (m) { return !isFree(m.id) && !isCheck(m.id); });   // cargo + training
   var ms = all.filter(function (m) { return !isTraining(m.id); });
-  var cnt = { All: all.length, MSN: 0, Airdrops: 0, HKP: 0, VIP: 0, Training: all.length - ms.length };
+  var cnt = { All: all.length, MSN: 0, Airdrops: 0, HKP: 0, VIP: 0, SAAB: 0, Training: all.length - ms.length };
   ms.forEach(function (m) { var g = group(m.id); if (m.dst === 'ZZZZ' && g === 'MSN') cnt.Airdrops++; else cnt[g]++; });
   $('tMissions').textContent = ms.length;
-  $('tMix').textContent = cnt.MSN + ' MSN · ' + cnt.Airdrops + ' airdrops · ' + cnt.HKP + ' HKP · ' + cnt.VIP + ' VIP · ' + cnt.Training + ' training';
+  $('tMix').textContent = saab() ? cnt.SAAB + ' Saab flights with SE-RMK' : cnt.MSN + ' MSN · ' + cnt.Airdrops + ' airdrops · ' + cnt.HKP + ' HKP · ' + cnt.VIP + ' VIP · ' + cnt.Training + ' training';
   $('tOpen').textContent = ms.filter(function (m) { return m.status === 'AVAILABLE' || m.status === 'LOW'; }).length;
-  $('tPlanned').textContent = DATA.log.filter(function (l) { return l.status === 'Planned'; }).length;
-  $('tAir').textContent = DATA.log.filter(function (l) { return l.status === 'Airborne'; }).length;
+  var regs = DATA.fleet.map(function (f) { return f.reg; }), inScope = function (l) { return regs.indexOf(l.reg) >= 0; };
+  $('tPlanned').textContent = DATA.log.filter(function (l) { return l.status === 'Planned' && inScope(l); }).length;
+  $('tAir').textContent = DATA.log.filter(function (l) { return l.status === 'Airborne' && inScope(l); }).length;
 
   var chips = $('chips'); chips.innerHTML = '';
-  ['All', 'MSN', 'Airdrops', 'HKP', 'VIP', 'Training'].forEach(function (k) {
+  if (saab() && filter !== 'All' && filter !== 'SAAB') filter = 'All';
+  if (!saab() && filter === 'SAAB') filter = 'All';
+  (saab() ? ['All', 'SAAB'] : ['All', 'MSN', 'Airdrops', 'HKP', 'VIP', 'Training']).forEach(function (k) {
     chips.appendChild(el('button', { type: 'button', cls: 'chip' + (filter === k ? ' on' : ''), text: k + ' · ' + cnt[k], onclick: function () { filter = k; renderMissions(); } }));
   });
 
@@ -657,11 +661,12 @@ function updateTypeOptions(m) {
 
 // ---- Heavy load: cargo near max payload, or cargo + fuel for the distance over MTOW (rough numbers per type) ----
 var MAX_PAYLOAD = { 'C-17': 77500, 'Tp 84 (C-130)': 19000, 'A330 MRTT': 45000, 'Tp 100 (Saab 340)': 3400, 'Tp 102 (Gulfstream)': 2700,
-  'Tp 106 (Global 6500)': 2700, 'Hkp 14': 2500, 'Hkp 15': 1400, 'Hkp 16': 4000 };
+  'Tp 106 (Global 6500)': 2700, 'Global Express': 2600, 'Hkp 14': 2500, 'Hkp 15': 1400, 'Hkp 16': 4000 };
 // [empty weight kg, MTOW kg, fuel burn kg/h, cruise kt]
 var PERF = { 'C-17': [128100, 265350, 10000, 450], 'Tp 84 (C-130)': [34400, 70300, 2400, 290], 'A330 MRTT': [125000, 233000, 5800, 470],
-  'Tp 100 (Saab 340)': [8140, 13155, 500, 250], 'Tp 102 (Gulfstream)': [19600, 33840, 1600, 460], 'Tp 106 (Global 6500)': [23000, 45132, 1700, 470] };
+  'Tp 100 (Saab 340)': [8140, 13155, 500, 250], 'Tp 102 (Gulfstream)': [19600, 33840, 1600, 460], 'Tp 106 (Global 6500)': [23000, 45132, 1700, 470], 'Global Express': [22000, 44500, 1700, 480] };
 var APT = {
+  ESSL: [58.406, 15.681], LKCV: [49.940, 15.382], EGLF: [51.276, -0.776], SBBR: [-15.870, -47.921], SKBO: [4.702, -74.147],
   BGSF: [67.017, -50.689], BGTL: [76.531, -68.703], BIKF: [63.985, -22.606], BKPR: [42.573, 21.036], CYOW: [45.323, -75.669],
   EBMB: [50.901, 4.484], EDDB: [52.362, 13.501], EDDH: [53.630, 9.988], EGPH: [55.950, -3.373], LBSF: [42.695, 23.406], LFST: [48.538, 7.628], LIML: [45.445, 9.277], LZIB: [48.170, 17.213],
   EDDM: [48.354, 11.786], EDDS: [48.690, 9.222], EETN: [59.413, 24.833],
@@ -1215,7 +1220,7 @@ function renderAdmin() {
   // Pilot qualifications: one row per pilot, one column per aircraft type (worst check wins)
   var qt = $('aQual'); qt.innerHTML = '';
   var all = (DATA.quals && DATA.quals.all) || [];
-  var types = []; ((DATA.quals && DATA.quals.mine) || []).forEach(function (c) { if (types.indexOf(c.type) < 0) types.push(c.type); });
+  var types = []; ((DATA._all && DATA._all.mine) || (DATA.quals && DATA.quals.mine) || []).forEach(function (c) { if (types.indexOf(c.type) < 0) types.push(c.type); });
   qt.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: 'Pilot' })].concat(types.map(function (t) { return el('th', { text: t }); })))]));
   var tb = el('tbody');
   var rank = { unrated: -1, never: 0, expired: 1, soon: 2, ok: 3 };
@@ -1400,7 +1405,7 @@ var COUNTRY = { ES: 'Sweden', EN: 'Norway', EF: 'Finland', EK: 'Denmark', BI: 'I
   LP: 'Portugal', LI: 'Italy', LS: 'Switzerland', LO: 'Austria', LK: 'Czechia', LZ: 'Slovakia', LH: 'Hungary', EP: 'Poland', EE: 'Estonia',
   EV: 'Latvia', EY: 'Lithuania', LJ: 'Slovenia', LD: 'Croatia', LB: 'Bulgaria', LR: 'Romania', LG: 'Greece', LT: 'Türkiye', BK: 'Kosovo',
   UG: 'Georgia', UD: 'Armenia', OA: 'Afghanistan', OR: 'Iraq', OJ: 'Jordan', OL: 'Lebanon', OM: 'the UAE', VI: 'India', RJ: 'Japan',
-  PA: 'Alaska', TN: 'Sint Maarten', MT: 'Haiti', GA: 'Mali' };
+  PA: 'Alaska', TN: 'Sint Maarten', MT: 'Haiti', GA: 'Mali', SB: 'Brazil', SK: 'Colombia' };
 function countryOf(icao) { icao = String(icao || ''); if (icao[0] === 'K') return 'the United States'; if (icao[0] === 'C') return 'Canada'; return COUNTRY[icao.slice(0, 2)] || ''; }
 function D(t, c, x, kids) { var e = el(t, { cls: c || '', text: x }); (kids || []).forEach(function (k) { if (k) e.appendChild(typeof k === 'string' ? document.createTextNode(k) : k); }); return e; }
 function kv(k, v, sub) { return D('div', '', null, [D('div', 'k', k), D('div', 'v', v), D('div', 's', sub || ' ')]); }
@@ -1695,6 +1700,22 @@ function statsAll(body, st) {
   body.appendChild(D('div', 'st2', null, [left, D('div', '', null, [boards(st, false)])]));
 }
 
+
+// ---- Saab mode: only SE-RMK (Global Express) and the SAAB- missions. vSWAF mode: everything else. ----
+var SAAB_TYPE = 'Global Express';
+function isSaabMission(id) { return /^SAAB-/i.test(id) || /^CHK-GLEX-/i.test(id); }
+function scopeData() {
+  if (!DATA) return;
+  var mode = saab() ? 'saab' : 'vswaf';
+  if (DATA._mode === mode) return;
+  if (!DATA._all) DATA._all = { missions: DATA.missions, fleet: DATA.fleet, mine: DATA.quals ? DATA.quals.mine : null };
+  var s = mode === 'saab';
+  DATA.missions = DATA._all.missions.filter(function (m) { return isFree(m.id) || (s ? isSaabMission(m.id) : !isSaabMission(m.id)); });
+  DATA.fleet = DATA._all.fleet.filter(function (f) { return (f.type === SAAB_TYPE) === s; });
+  if (DATA.quals && DATA._all.mine) DATA.quals.mine = DATA._all.mine.filter(function (c) { return (c.type === SAAB_TYPE) === s; });
+  DATA._mode = mode;
+}
+
 // ---- Style (Settings): vSWAF or Saab ----
 function applyStyle() {
   var on = saab();
@@ -1707,7 +1728,7 @@ function styleChooser() {
   var opt = function (id, name, sub, bg, accent) {
     var on = id === cur;
     return el('button', { type: 'button', 'aria-pressed': String(on), style: 'all:unset;cursor:pointer;flex:1;min-width:180px;border:2px solid ' + (on ? '#FECB00' : '#1B3554') + ';border-radius:12px;padding:12px;background:#0A1A2E',
-      onclick: function () { store('vswafStyle', id); applyStyle(); settingsShown = false; renderSettings(); } }, [
+      onclick: function () { store('vswafStyle', id); applyStyle(); picked = null; filter = 'All'; if (editRow) resetForm(); settingsShown = false; render(); } }, [
       el('div', { style: 'height:70px;border-radius:8px;background:' + bg + ';margin-bottom:10px;position:relative;overflow:hidden', 'aria-hidden': 'true' }, [
         el('div', { style: 'position:absolute;left:10px;top:12px;width:60%;height:7px;border-radius:3px;background:' + accent }),
         el('div', { style: 'position:absolute;left:10px;top:28px;width:40%;height:5px;border-radius:3px;background:#ffffff66' }),
@@ -1722,8 +1743,8 @@ function styleChooser() {
     el('div', { cls: 'label', text: 'Style' }),
     el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap' }, [
       opt('vswaf', 'vSWAF', 'Dark blue and yellow', 'radial-gradient(120% 140% at 0% 0%,#13406E,#0B2340 45%,#071628)', '#FECB00'),
-      opt('saab', 'Saab', 'Black and white', 'linear-gradient(180deg,#161616,#050505)', '#ffffff')]),
-    el('div', { cls: 'muted', style: 'font-size:13px', text: 'Changes how the whole app looks, only on this computer.' })]);
+      opt('saab', 'Saab', 'Black and white · only SE-RMK and Saab missions', 'linear-gradient(180deg,#161616,#050505)', '#ffffff')]),
+    el('div', { cls: 'muted', style: 'font-size:13px', text: 'Saved on this computer. Saab shows only the Global Express SE-RMK and the SAAB missions; vSWAF shows everything else.' })]);
 }
 
 // ---- wiring ----

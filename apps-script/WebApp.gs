@@ -981,6 +981,7 @@ function clean_(v) {
 var STATS_SHEET = 'Pilot Stats';
 var SMOOTH_FPM = -150;          // a landing at -150 fpm or softer is SMOOTH
 var APT_ = {
+  ESSL: [58.406, 15.681], LKCV: [49.940, 15.382], EGLF: [51.276, -0.776], SBBR: [-15.870, -47.921], SKBO: [4.702, -74.147],
   BGSF: [67.017, -50.689], BGTL: [76.531, -68.703], BIKF: [63.985, -22.606], BKPR: [42.573, 21.036], CYOW: [45.323, -75.669],
   EBMB: [50.901, 4.484], EDDB: [52.362, 13.501], EDDH: [53.630, 9.988], EGPH: [55.950, -3.373], LBSF: [42.695, 23.406], LFST: [48.538, 7.628], LIML: [45.445, 9.277], LZIB: [48.170, 17.213],
   EDDM: [48.354, 11.786], EDDS: [48.690, 9.222], EETN: [59.413, 24.833],
@@ -1009,7 +1010,7 @@ var COUNTRY_ = { ES: 'Sweden', EN: 'Norway', EF: 'Finland', EK: 'Denmark', BI: '
   LP: 'Portugal', LI: 'Italy', LS: 'Switzerland', LO: 'Austria', LK: 'Czechia', LZ: 'Slovakia', LH: 'Hungary', EP: 'Poland', EE: 'Estonia',
   EV: 'Latvia', EY: 'Lithuania', LJ: 'Slovenia', LD: 'Croatia', LB: 'Bulgaria', LR: 'Romania', LG: 'Greece', LT: 'Türkiye', BK: 'Kosovo',
   UG: 'Georgia', UD: 'Armenia', OA: 'Afghanistan', OR: 'Iraq', OJ: 'Jordan', OL: 'Lebanon', OM: 'United Arab Emirates', VI: 'India',
-  RJ: 'Japan', PA: 'United States', TN: 'Sint Maarten', MT: 'Haiti', GA: 'Mali' };
+  RJ: 'Japan', PA: 'United States', TN: 'Sint Maarten', MT: 'Haiti', GA: 'Mali', SB: 'Brazil', SK: 'Colombia' };
 function country_(icao) {
   icao = String(icao || '').toUpperCase();
   if (!/^[A-Z]{4}$/.test(icao) || icao === 'ZZZZ') return '';
