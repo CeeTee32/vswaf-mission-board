@@ -63,7 +63,8 @@ class SimLink {
     this.file = file || null; this.savedAt = 0; this.savedPhase = -1; this.restored = false;
     this.connected = false; this.simName = ''; this.t = null; this.flight = newFlight(); this.last = null;
     this.target = null; this.timers = {}; this.handle = null; this.started = false; this.error = SC ? '' : 'SimConnect module missing';
-    this.lastData = 0; this.touch = null;
+    this.lastData = 0; this.touch = null; this.fresh = true; this.settle = Date.now();
+    this.apts = []; this.aptBuf = []; this.aptAsked = 0;   // airports MSFS has loaded around the aircraft
     this.load();
   }
 
@@ -81,7 +82,7 @@ class SimLink {
   save(force) {
     if (!this.file) return;
     const f = this.flight, active = f.phase > 0 || f.done;
-    if (!active && !this.last) return;
+    if (!active && !this.last) { if (this.savedPhase !== -2) { this.savedPhase = -2; try { fs.unlinkSync(this.file); } catch (e) {} } return; }
     if (!force && f.phase === this.savedPhase && Date.now() - this.savedAt < 15000) return;
     this.savedAt = Date.now(); this.savedPhase = f.phase;
     try { fs.writeFileSync(this.file, JSON.stringify({ savedAt: this.savedAt, flight: f, last: this.last })); } catch (e) {}
@@ -102,12 +103,21 @@ class SimLink {
     SC.open('vSWAF Mission Board', SC.Protocol.KittyHawk).then(({ recvOpen, handle }) => {
       this.connecting = false; this.handle = handle; this.connected = true; this.error = '';
       this.simName = String((recvOpen && recvOpen.applicationName) || 'MSFS');
-      this.lastData = Date.now();
+      this.lastData = Date.now(); this.fresh = true; this.settle = Date.now();
       VARS.forEach(([name, unit, kind]) => {
         const type = kind === 's' ? SC.SimConnectDataType.STRING256 : kind === 'i' ? SC.SimConnectDataType.INT32 : SC.SimConnectDataType.FLOAT64;
         handle.addToDataDefinition(DEF, name, unit, type);
       });
       handle.requestDataOnSimObject(REQ, DEF, SC.SimConnectConstants.OBJECT_ID_USER, SC.SimConnectPeriod.SECOND);
+      // Every airport the sim has loaded nearby (any airport in MSFS, not only the ones on our list).
+      handle.on('airportList', (r) => {
+        try {
+          const list = (r && (r.aiports || r.airports || r.data)) || [];
+          if (!r.entryNumber) this.aptBuf = [];
+          list.forEach((a) => { const icao = String(a.icao || a.ident || '').trim().toUpperCase(); if (/^[A-Z0-9]{3,4}$/.test(icao) && isFinite(a.latitude) && isFinite(a.longitude)) this.aptBuf.push([icao, a.latitude, a.longitude]); });
+          if (!r.outOf || r.entryNumber >= r.outOf - 1) { this.apts = this.aptBuf; this.aptBuf = []; }
+        } catch (e) {}
+      });
       handle.on('simObjectData', (d) => {
         if (d.requestID !== REQ) return;
         try {
@@ -155,18 +165,31 @@ class SimLink {
   }
 
   update(t) {
-    const now = new Date(), f = this.flight, prev = this.t;
+    const now = new Date(), prev = this.t;
+    let f = this.flight;
     this.t = t;
-    if (!prev && this.restored && f.phase > 0 && !f.done) {   // a saved flight: carry on where it was
+    // MSFS moves the aircraft around while a flight loads (and on a slew or a new spawn). A jump of more than
+    // 3 nm in one second is never real flying: forget any flight in progress and wait until the sim settles.
+    if (prev && nm([prev.lat, prev.lon], [t.lat, t.lon]) > 3) {
+      this.settle = Date.now(); this.fresh = true;
+      if (!f.done && f.phase > 0) { this.flight = newFlight(); this.timers = {}; this.touch = null; this.save(true); }
+      return;
+    }
+    if (Date.now() - this.settle < 20000) return;   // still loading: wait 20 s before reading anything
+    f = this.flight;
+    if (this.fresh && this.restored && f.phase > 0 && !f.done) {   // a saved flight: carry on where it was
       this.restored = false;
       const far = f.lastPos && nm([t.lat, t.lon], f.lastPos) > 50;
       if (!(far && t.onGround && t.gs < 1)) { f.lastPos = [t.lat, t.lon]; return; }
       this.last = null; this.flight = newFlight(); this.timers = {};       // parked somewhere else: a new flight
     }
     this.restored = false;
-    if (!prev) {                                   // first sample after connecting: guess where we are
-      if (t.onGround) { if (t.gs > 3) this.go(1, now); }
-      else { f.airborneAt = now.toISOString(); this.go(t.agl > 3000 ? 4 : 3, now); }
+    if (t.agl < 3000 && Date.now() - this.aptAsked > 60000) this.askAirports();
+    if (this.fresh) {                              // first settled sample: guess where we are
+      this.fresh = false;
+      if (f.done || f.phase > 0) return;
+      if (t.onGround) { if (t.gs > 3) { this.go(1, now); f.offAt = now.toISOString(); f.startPos = [t.lat, t.lon]; } }
+      else if (t.gs > 60 && t.agl > 200) { f.offAt = now.toISOString(); f.startPos = [t.lat, t.lon]; f.airborneAt = now.toISOString(); this.go(t.agl > 3000 ? 4 : 3, now); }
       return;
     }
     if (f.done) {                                  // on block: a new flight starts when we taxi again
@@ -188,19 +211,19 @@ class SimLink {
       return;
     }
     // Take-off
-    if (f.phase <= 1 && !t.onGround && this.held('air', true, 3)) {
+    if (f.phase <= 1 && !t.onGround && this.held('air', t.gs > 40 && t.agl > 20, 3)) {
       if (!f.offAt) { f.offAt = now.toISOString(); f.startPos = f.startPos || [t.lat, t.lon]; }
       f.airborneAt = now.toISOString(); this.go(2, now); return;
     }
 
     // Touchdown (first contact counts; bounces within 5 s are ignored)
     if (!t.onGround) this.timers.lastAir = Date.now();
-    if (prev && !prev.onGround && t.onGround && f.phase >= 2 && f.airborneAt && Date.now() - Date.parse(f.airborneAt) > 30000) {
+    if (prev && !prev.onGround && t.onGround && t.gs > 30 && f.phase >= 2 && f.airborneAt && Date.now() - Date.parse(f.airborneAt) > 30000) {
       if (!this.touch || Date.now() - this.touch.at > 5000 || this.touch.lifted) {
         const fps = Math.abs(t.tdv) > 0.01 ? t.tdv : (prev.vs / 60);
         this.touch = { at: Date.now(), fpm: -Math.round(Math.abs(fps * 60)), g: t.g, lifted: false };
         f.landing = { fpm: this.touch.fpm, g: Math.round(t.g * 100) / 100, at: now.toISOString() };
-        f.landedAt = now.toISOString();
+        f.landedAt = now.toISOString(); f.tdPos = [t.lat, t.lon]; f.landApt = this.aptAt(f.tdPos); this.askAirports();
         this.go(6, now);
       }
     }
@@ -215,7 +238,8 @@ class SimLink {
     if (t.onGround && f.landedAt) {
       if (f.phase < 7 && this.held('slow', t.gs < 40, 3)) this.go(7, now);
       if (f.phase === 7 && this.held('block', t.gs < 1 && t.brake && !t.engines, 5)) {
-        this.go(8, now); f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.done = true; this.save(true);
+        f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.landApt = this.aptAt(f.endPos) || f.landApt || '';
+        f.done = true; this.go(8, now); this.save(true);
       }
       return;
     }
@@ -234,6 +258,19 @@ class SimLink {
     if (f.phase === 6 && t.vs > 1000 && t.agl < 3000) f.label = 'Go-around';
   }
 
+  askAirports() {
+    this.aptAsked = Date.now();
+    try { if (this.handle && SC.FacilityListType) this.handle.requestFacilitiesList(SC.FacilityListType.AIRPORT, 7); } catch (e) {}
+  }
+
+  // The airport the aircraft is at (within 3 nm), from the airports MSFS has loaded.
+  aptAt(p) {
+    if (!p || !this.apts.length) return '';
+    let best = null;
+    this.apts.forEach((a) => { const d = nm(p, [a[1], a[2]]); if (!best || d < best.d) best = { icao: a[0], d }; });
+    return best && best.d < 3 ? best.icao : '';
+  }
+
   state() {
     const f = this.flight, t = this.t;
     return {
@@ -243,11 +280,12 @@ class SimLink {
         id: f.id, phase: f.phase, times: f.times, label: f.label, landing: f.landing,
         offAt: f.offAt, airborneAt: f.airborneAt, landedAt: f.landedAt, onAt: f.onAt,
         offBlock: f.offAt ? zulu(new Date(f.offAt)) : '', onBlock: f.onAt ? zulu(new Date(f.onAt)) : '',
-        startPos: f.startPos, endPos: f.endPos, done: f.done
+        startPos: f.startPos, endPos: f.endPos, done: f.done, landApt: f.landApt || (f.landedAt ? this.aptAt(f.endPos || f.tdPos) : '') || ''
       },
+      at: t && t.onGround ? this.aptAt([t.lat, t.lon]) : '',
       last: this.last && this.last.done ? {
         id: this.last.id, landing: this.last.landing, offBlock: zulu(new Date(this.last.offAt)), onBlock: zulu(new Date(this.last.onAt)),
-        onAt: this.last.onAt, startPos: this.last.startPos, endPos: this.last.endPos
+        onAt: this.last.onAt, startPos: this.last.startPos, endPos: this.last.endPos, landApt: this.last.landApt || ''
       } : null
     };
   }
