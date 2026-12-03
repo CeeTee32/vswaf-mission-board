@@ -6,7 +6,7 @@ const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron')
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
-const { SimLink } = require('./sim');
+const { SimLink, PHASES } = require('./sim');
 const sim = new SimLink();   // MSFS 2024 link (SimConnect)
 
 // ---- Settings saved on this computer (just "automatic updates on/off") ----
@@ -221,9 +221,25 @@ function createWindow() {
     }
   ]));
 
+  // Closing the window during a flight asks first. (Quit from the menu and installing an update don't ask.)
+  let allowClose = false;
+  app.on('before-quit', () => { allowClose = true; });
+  win.on('close', (e) => {
+    if (allowClose || !sim.flying()) return;
+    e.preventDefault();
+    const phase = PHASES[sim.flight.phase] || 'in progress';
+    dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Keep flying', 'Close'], defaultId: 0, cancelId: 0, noLink: true,
+      title: 'vSWAF Mission Board',
+      message: 'You have a flight in progress (' + phase + ').',
+      detail: 'Your flight is saved and carries on when you open the app again, but nothing is tracked while the app is closed – for example your landing.'
+    }).then((r) => { if (r.response === 1) { allowClose = true; win.close(); } }).catch(() => {});
+  });
+
   loadBoard();
   watchUntilReady();
   checkForUpdates();
+  try { sim.file = path.join(app.getPath('userData'), 'flight.json'); sim.load(); } catch (e) {}
   try { sim.start(); } catch (e) {}
   setInterval(pushSim, 1000);
 }

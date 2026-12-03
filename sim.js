@@ -2,10 +2,11 @@
 // Reads the user's aircraft once a second and works out the phase of flight, block times and the landing.
 // Nothing here ever stops the app: if the sim isn't running we just try again every 10 seconds.
 
+const fs = require('fs');
 let SC = null;
 try { SC = require('node-simconnect'); } catch (e) { SC = null; }
 
-const PHASES = ['Parked', 'Taxi out', 'Departure', 'Climb', 'En route', 'Descent', 'Approach', 'Taxi in', 'On block'];
+const PHASES = ['Parked', 'Taxi out', 'Departure', 'Climb', 'Cruise', 'Descent', 'Approach', 'Taxi in', 'On block'];
 const DEF = 1, REQ = 1;
 
 // Values we read, in this order.
@@ -26,8 +27,18 @@ const VARS = [
   ['G FORCE', 'GForce', 'f'],
   ['AIRSPEED MACH', 'mach', 'f'],
   ['TITLE', null, 's'],
-  ['ATC ID', null, 's']
+  ['ATC ID', null, 's'],
+  ['LOCAL TIME', 'seconds', 'f'],          // sim clock where the aircraft is …
+  ['ZULU TIME', 'seconds', 'f']            // … and in Zulu: the difference is the time zone there
 ];
+
+// Time zone where the aircraft is, in seconds from Zulu (e.g. 3600 over Sweden in winter, -18000 in New York).
+function tzOf(local, zulu) {
+  if (!isFinite(local) || !isFinite(zulu)) return null;
+  let d = ((Math.round((local - zulu) / 900) * 900) % 86400 + 86400) % 86400;
+  if (d > 14 * 3600) d -= 86400;
+  return d;
+}
 
 function nm(a, b) {
   const r = Math.PI / 180, x = Math.sin((b[0] - a[0]) * r / 2), y = Math.sin((b[1] - a[1]) * r / 2);
@@ -43,12 +54,41 @@ function newFlight() {
   };
 }
 
+// The flight is saved to a file on this computer while it runs, so closing or restarting the app
+// (or a crash) does not lose the block times, phase or landing. Kept for 12 hours.
+const KEEP_MS = 12 * 3600 * 1000;
+
 class SimLink {
-  constructor() {
+  constructor(file) {
+    this.file = file || null; this.savedAt = 0; this.savedPhase = -1; this.restored = false;
     this.connected = false; this.simName = ''; this.t = null; this.flight = newFlight(); this.last = null;
     this.target = null; this.timers = {}; this.handle = null; this.started = false; this.error = SC ? '' : 'SimConnect module missing';
     this.lastData = 0; this.touch = null;
+    this.load();
   }
+
+  load() {
+    if (!this.file) return;
+    try {
+      const s = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (!s || !s.flight || Date.now() - Number(s.savedAt || 0) > KEEP_MS) { try { fs.unlinkSync(this.file); } catch (e) {} return; }   // too old: delete it
+      if (s.flight.phase > 0 || s.flight.done) { this.flight = Object.assign(newFlight(), s.flight); this.restored = true; }
+      if (s.last && s.last.done) this.last = s.last;
+    } catch (e) { /* no saved flight */ }
+  }
+
+  // Written on every phase change and otherwise every 15 seconds while a flight is going on.
+  save(force) {
+    if (!this.file) return;
+    const f = this.flight, active = f.phase > 0 || f.done;
+    if (!active && !this.last) return;
+    if (!force && f.phase === this.savedPhase && Date.now() - this.savedAt < 15000) return;
+    this.savedAt = Date.now(); this.savedPhase = f.phase;
+    try { fs.writeFileSync(this.file, JSON.stringify({ savedAt: this.savedAt, flight: f, last: this.last })); } catch (e) {}
+  }
+
+  // Is a flight going on right now (off-block but not on block yet)?
+  flying() { const f = this.flight; return f.phase > 0 && !f.done; }
 
   start() {
     if (this.started) return; this.started = true;
@@ -76,7 +116,7 @@ class SimLink {
           this.update({
             lat: v[0], lon: v[1], alt: v[2], agl: v[3], gs: v[4], vs: v[5], onGround: !!v[6], brake: !!v[7],
             engines: !!(v[8] || v[9] || v[10] || v[11]), tdv: v[12], g: v[13], mach: v[14],
-            title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim()
+            title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim(), tz: tzOf(v[17], v[18])
           });
         } catch (e) { /* one bad sample is ignored */ }
       });
@@ -111,11 +151,19 @@ class SimLink {
     if (phase <= f.phase && phase !== 6) return;
     f.phase = phase;
     if (!f.times[phase]) f.times[phase] = now.toISOString();
+    this.save(true);
   }
 
   update(t) {
     const now = new Date(), f = this.flight, prev = this.t;
     this.t = t;
+    if (!prev && this.restored && f.phase > 0 && !f.done) {   // a saved flight: carry on where it was
+      this.restored = false;
+      const far = f.lastPos && nm([t.lat, t.lon], f.lastPos) > 50;
+      if (!(far && t.onGround && t.gs < 1)) { f.lastPos = [t.lat, t.lon]; return; }
+      this.last = null; this.flight = newFlight(); this.timers = {};       // parked somewhere else: a new flight
+    }
+    this.restored = false;
     if (!prev) {                                   // first sample after connecting: guess where we are
       if (t.onGround) { if (t.gs > 3) this.go(1, now); }
       else { f.airborneAt = now.toISOString(); this.go(t.agl > 3000 ? 4 : 3, now); }
@@ -125,6 +173,8 @@ class SimLink {
       if (t.onGround && this.held('newTaxi', t.gs > 3, 5)) { this.last = f; this.flight = newFlight(); this.timers = {}; this.update(t); }
       return;
     }
+    f.lastPos = [t.lat, t.lon];
+    this.save(false);
     const dest = this.target && this.target.dest;
     const dist = dest ? nm([t.lat, t.lon], dest) : null;
     f.maxAlt = Math.max(f.maxAlt, t.alt);
@@ -165,7 +215,7 @@ class SimLink {
     if (t.onGround && f.landedAt) {
       if (f.phase < 7 && this.held('slow', t.gs < 40, 3)) this.go(7, now);
       if (f.phase === 7 && this.held('block', t.gs < 1 && t.brake && !t.engines, 5)) {
-        this.go(8, now); f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.done = true;
+        this.go(8, now); f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.done = true; this.save(true);
       }
       return;
     }
