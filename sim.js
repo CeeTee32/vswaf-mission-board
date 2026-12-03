@@ -29,7 +29,9 @@ const VARS = [
   ['TITLE', null, 's'],
   ['ATC ID', null, 's'],
   ['LOCAL TIME', 'seconds', 'f'],          // sim clock where the aircraft is …
-  ['ZULU TIME', 'seconds', 'f']            // … and in Zulu: the difference is the time zone there
+  ['ZULU TIME', 'seconds', 'f'],           // … and in Zulu: the difference is the time zone there
+  ['INDICATED ALTITUDE', 'feet', 'f'],      // what the altimeter shows (with the pilot's baro setting)
+  ['PRESSURE ALTITUDE', 'feet', 'f']        // altitude at 1013 hPa: flight levels
 ];
 
 // Time zone where the aircraft is, in seconds from Zulu (e.g. 3600 over Sweden in winter, -18000 in New York).
@@ -126,7 +128,8 @@ class SimLink {
           this.update({
             lat: v[0], lon: v[1], alt: v[2], agl: v[3], gs: v[4], vs: v[5], onGround: !!v[6], brake: !!v[7],
             engines: !!(v[8] || v[9] || v[10] || v[11]), tdv: v[12], g: v[13], mach: v[14],
-            title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim(), tz: tzOf(v[17], v[18])
+            title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim(), tz: tzOf(v[17], v[18]),
+            ind: isFinite(v[19]) ? v[19] : null, pa: isFinite(v[20]) ? v[20] : null
           });
         } catch (e) { /* one bad sample is ignored */ }
       });
