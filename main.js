@@ -307,11 +307,11 @@ function createWindow() {
     }
   ]));
 
-  // Closing the window during a flight asks first. (Quit from the menu and installing an update don't ask.)
+  // Closing the window during a flight asks first, but only while MSFS is running. (Quit from the menu and installing an update don't ask.)
   let allowClose = false;
   app.on('before-quit', () => { allowClose = true; });
   win.on('close', (e) => {
-    if (allowClose || !sim.flying()) return;
+    if (allowClose || !sim.flying() || !sim.connected) return;   // MSFS closed or crashed: nothing to track, close without asking
     e.preventDefault();
     const phase = PHASES[sim.flight.phase] || 'in progress';
     dialog.showMessageBox(win, {
