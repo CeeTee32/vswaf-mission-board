@@ -31,7 +31,8 @@ const VARS = [
   ['LOCAL TIME', 'seconds', 'f'],          // sim clock where the aircraft is …
   ['ZULU TIME', 'seconds', 'f'],           // … and in Zulu: the difference is the time zone there
   ['INDICATED ALTITUDE', 'feet', 'f'],      // what the altimeter shows (with the pilot's baro setting)
-  ['PRESSURE ALTITUDE', 'feet', 'f']        // altitude at 1013 hPa: flight levels
+  ['PRESSURE ALTITUDE', 'feet', 'f'],       // altitude at 1013 hPa: flight levels
+  ['PLANE HEADING DEGREES TRUE', 'degrees', 'f']   // which way the nose points: the landing runway direction
 ];
 
 // Time zone where the aircraft is, in seconds from Zulu (e.g. 3600 over Sweden in winter, -18000 in New York).
@@ -67,6 +68,7 @@ class SimLink {
     this.target = null; this.timers = {}; this.handle = null; this.started = false; this.error = SC ? '' : 'SimConnect module missing';
     this.lastData = 0; this.touch = null; this.fresh = true; this.settle = Date.now();
     this.apts = []; this.aptBuf = []; this.aptAsked = 0;   // airports MSFS has loaded around the aircraft
+    this.recordTrack = true;                                 // Settings → Record flight track
     this.load();
   }
 
@@ -129,7 +131,7 @@ class SimLink {
             lat: v[0], lon: v[1], alt: v[2], agl: v[3], gs: v[4], vs: v[5], onGround: !!v[6], brake: !!v[7],
             engines: !!(v[8] || v[9] || v[10] || v[11]), tdv: v[12], g: v[13], mach: v[14],
             title: String(v[15] || '').trim(), atcId: String(v[16] || '').trim(), tz: tzOf(v[17], v[18]),
-            ind: isFinite(v[19]) ? v[19] : null, pa: isFinite(v[20]) ? v[20] : null
+            ind: isFinite(v[19]) ? v[19] : null, pa: isFinite(v[20]) ? v[20] : null, hdg: isFinite(v[21]) ? (v[21] % 360 + 360) % 360 : null
           });
         } catch (e) { /* one bad sample is ignored */ }
       });
@@ -171,11 +173,13 @@ class SimLink {
     const now = new Date(), prev = this.t;
     let f = this.flight;
     this.t = t;
+    if (Math.abs(t.lat) < 0.01 && Math.abs(t.lon) < 0.01) { this.t = prev; return; }   // an empty sample while MSFS reloads
     // MSFS moves the aircraft around while a flight loads (and on a slew or a new spawn). A jump of more than
-    // 3 nm in one second is never real flying: forget any flight in progress and wait until the sim settles.
+    // 3 nm in one second is never real flying. Before take-off it means a new spawn: forget the flight.
+    // After take-off the flight is kept (slew, skipped taxi, a moved aircraft) so it can still end on block.
     if (prev && nm([prev.lat, prev.lon], [t.lat, t.lon]) > 3) {
       this.settle = Date.now(); this.fresh = true;
-      if (!f.done && f.phase > 0) { this.flight = newFlight(); this.timers = {}; this.touch = null; this.save(true); }
+      if (!f.done && f.phase > 0 && !f.airborneAt) { this.flight = newFlight(); this.timers = {}; this.touch = null; this.save(true); }
       return;
     }
     if (Date.now() - this.settle < 20000) return;   // still loading: wait 20 s before reading anything
@@ -200,6 +204,7 @@ class SimLink {
       return;
     }
     f.lastPos = [t.lat, t.lon];
+    this.rec(t, now, false);
     this.save(false);
     const dest = this.target && this.target.dest;
     const dist = dest ? nm([t.lat, t.lon], dest) : null;
@@ -216,7 +221,7 @@ class SimLink {
     // Take-off
     if (f.phase <= 1 && !t.onGround && this.held('air', t.gs > 40 && t.agl > 20, 3)) {
       if (!f.offAt) { f.offAt = now.toISOString(); f.startPos = f.startPos || [t.lat, t.lon]; }
-      f.airborneAt = now.toISOString(); this.go(2, now); return;
+      f.airborneAt = now.toISOString(); f.liftPos = [t.lat, t.lon]; this.rec(t, now, true); this.go(2, now); return;
     }
 
     // Touchdown (first contact counts; bounces within 5 s are ignored)
@@ -225,7 +230,8 @@ class SimLink {
       if (!this.touch || Date.now() - this.touch.at > 5000 || this.touch.lifted) {
         const fps = Math.abs(t.tdv) > 0.01 ? t.tdv : (prev.vs / 60);
         this.touch = { at: Date.now(), fpm: -Math.round(Math.abs(fps * 60)), g: t.g, lifted: false };
-        f.landing = { fpm: this.touch.fpm, g: Math.round(t.g * 100) / 100, at: now.toISOString() };
+        f.landing = { fpm: this.touch.fpm, g: Math.round(t.g * 100) / 100, gs: Math.round(t.gs), hdg: t.hdg != null ? Math.round(t.hdg) : null, at: now.toISOString() };
+        this.rec(t, now, true);
         f.landedAt = now.toISOString(); f.tdPos = [t.lat, t.lon]; f.landApt = this.aptAt(f.tdPos); this.askAirports();
         this.go(6, now);
       }
@@ -241,7 +247,7 @@ class SimLink {
     if (t.onGround && f.landedAt) {
       if (f.phase < 7 && this.held('slow', t.gs < 40, 3)) this.go(7, now);
       if (f.phase === 7 && this.held('block', t.gs < 1 && t.brake && !t.engines, 5)) {
-        f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; f.landApt = this.aptAt(f.endPos) || f.landApt || '';
+        f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; this.rec(t, now, true); f.landApt = this.aptAt(f.endPos) || f.landApt || '';
         f.done = true; this.go(8, now); this.save(true);
       }
       return;
@@ -259,6 +265,27 @@ class SimLink {
     }
     if (f.phase === 4 && Math.abs(t.vs) > 500) f.label = t.vs > 0 ? 'Step climb' : 'Step descent';
     if (f.phase === 6 && t.vs > 1000 && t.agl < 3000) f.label = 'Go-around';
+  }
+
+  // The flown track for the flight link: every 3 s on the ground, 4 s low down, 12 s higher up, and at lift-off,
+  // touchdown and on block. [seconds after off-block, lat, lon, altitude ft (pressure altitude when MSFS gives it), GS kt, on ground]
+  rec(t, now, force) {
+    const f = this.flight; if (!f.offAt || !this.recordTrack) return;
+    const ms = t.onGround ? 3000 : t.agl < 3000 ? 4000 : 12000;
+    if (!force && Date.now() - (this.recAt || 0) < ms) return;
+    if (!force && t.onGround && t.gs < 1 && f.trk && f.trk.length) return;   // standing still: nothing new
+    this.recAt = Date.now();
+    const alt = isFinite(t.pa) && t.pa !== null ? t.pa : t.alt;
+    f.trk = f.trk || [];
+    f.trk.push([Math.max(0, Math.round((now - Date.parse(f.offAt)) / 1000)), Math.round(t.lat * 1e5) / 1e5, Math.round(t.lon * 1e5) / 1e5,
+      Math.round(alt), Math.round(t.gs), t.onGround ? 1 : 0]);
+    if (f.trk.length > 5000) { const n = f.trk.length; f.trk = f.trk.filter((p, i) => i % 2 === 0 || i > n - 50); }
+  }
+
+  // Turned off in Settings: stop recording and forget any track already kept (memory and the saved file)
+  setRecord(on) {
+    this.recordTrack = !!on;
+    if (!on) { delete this.flight.trk; if (this.last) delete this.last.trk; this.save(true); }
   }
 
   askAirports() {
@@ -283,12 +310,15 @@ class SimLink {
         id: f.id, phase: f.phase, times: f.times, label: f.label, landing: f.landing,
         offAt: f.offAt, airborneAt: f.airborneAt, landedAt: f.landedAt, onAt: f.onAt,
         offBlock: f.offAt ? zulu(new Date(f.offAt)) : '', onBlock: f.onAt ? zulu(new Date(f.onAt)) : '',
-        startPos: f.startPos, endPos: f.endPos, done: f.done, landApt: f.landApt || (f.landedAt ? this.aptAt(f.endPos || f.tdPos) : '') || ''
+        startPos: f.startPos, endPos: f.endPos, done: f.done, landApt: f.landApt || (f.landedAt ? this.aptAt(f.endPos || f.tdPos) : '') || '',
+        tdPos: f.tdPos || null, liftPos: f.liftPos || null, trk: f.done ? f.trk || [] : undefined
       },
       at: t && t.onGround ? this.aptAt([t.lat, t.lon]) : '',
       last: this.last && this.last.done ? {
         id: this.last.id, landing: this.last.landing, offBlock: zulu(new Date(this.last.offAt)), onBlock: zulu(new Date(this.last.onAt)),
-        onAt: this.last.onAt, startPos: this.last.startPos, endPos: this.last.endPos, landApt: this.last.landApt || ''
+        onAt: this.last.onAt, startPos: this.last.startPos, endPos: this.last.endPos, landApt: this.last.landApt || '',
+        offAt: this.last.offAt, airborneAt: this.last.airborneAt, landedAt: this.last.landedAt, times: this.last.times,
+        tdPos: this.last.tdPos || null, liftPos: this.last.liftPos || null, trk: this.last.trk || []
       } : null
     };
   }

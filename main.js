@@ -12,8 +12,8 @@ const sim = new SimLink();   // MSFS 2024 link (SimConnect)
 // ---- Settings saved on this computer (just "automatic updates on/off") ----
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function loadSettings() {
-  try { return Object.assign({ autoUpdate: true }, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
-  catch (e) { return { autoUpdate: true }; }
+  try { return Object.assign({ autoUpdate: true, recordTrack: true }, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
+  catch (e) { return { autoUpdate: true, recordTrack: true }; }
 }
 function saveSettings(s) { try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch (e) {} }
 let settings;
@@ -91,7 +91,8 @@ function loadBoard() {
 let baseUA = '';
 function tagUserAgent() {
   const portable = process.env.PORTABLE_EXECUTABLE_DIR ? '; portable' : '';
-  const ua = baseUA + ' vSWAF-Desktop/' + app.getVersion() + ' (auto-' + (settings.autoUpdate ? 'on' : 'off') + portable + ')';
+  const track = settings.recordTrack === false ? '; track-off' : '';
+  const ua = baseUA + ' vSWAF-Desktop/' + app.getVersion() + ' (auto-' + (settings.autoUpdate ? 'on' : 'off') + portable + track + ')';
   app.userAgentFallback = ua;                 // used by every frame, also Google's inner frames
   if (win) win.webContents.setUserAgent(ua);
 }
@@ -104,6 +105,11 @@ function handleCommand(url) {
     settings.autoUpdate = cmd === 'auto-on'; saveSettings(settings);
     autoUpdater.autoDownload = settings.autoUpdate && !process.env.PORTABLE_EXECUTABLE_DIR;
     autoUpdater.autoInstallOnAppQuit = settings.autoUpdate;
+    tagUserAgent();
+  } else if (cmd === 'track-on' || cmd === 'track-off') {
+    // Settings → Record flight track: off = nothing is recorded or kept for the flight link
+    settings.recordTrack = cmd === 'track-on'; saveSettings(settings);
+    sim.setRecord(settings.recordTrack);
     tagUserAgent();
   } else if (cmd === 'check') {
     if (app.isPackaged) checkNow(true);
@@ -240,6 +246,7 @@ function createWindow() {
   watchUntilReady();
   checkForUpdates();
   try { sim.file = path.join(app.getPath('userData'), 'flight.json'); sim.load(); } catch (e) {}
+  try { sim.setRecord(settings.recordTrack !== false); } catch (e) {}
   try { sim.start(); } catch (e) {}
   setInterval(pushSim, 1000);
 }
