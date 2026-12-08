@@ -68,7 +68,7 @@ class SimLink {
     this.target = null; this.timers = {}; this.handle = null; this.started = false; this.error = SC ? '' : 'SimConnect module missing';
     this.lastData = 0; this.touch = null; this.fresh = true; this.settle = Date.now();
     this.apts = []; this.aptBuf = []; this.aptAsked = 0;   // airports MSFS has loaded around the aircraft
-    this.recordTrack = true;                                 // Settings → Record flight track
+    this.recordTrack = false;                                // Settings → Record flight track (off by default)
     this.load();
   }
 

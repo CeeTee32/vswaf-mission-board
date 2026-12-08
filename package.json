@@ -1,7 +1,7 @@
 {
   "name": "vswaf-mission-board",
   "productName": "vSWAF Mission Board",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "vSWAF Mission Board desktop app",
   "main": "main.js",
   "author": "vSWAF",

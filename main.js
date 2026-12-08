@@ -2,7 +2,7 @@
 // Opens the vSWAF web app (Google Apps Script) in its own window.
 // All data lives in the shared Google Sheet, so every pilot sees the same board.
 
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, WebContentsView, Menu, shell, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -12,8 +12,8 @@ const sim = new SimLink();   // MSFS 2024 link (SimConnect)
 // ---- Settings saved on this computer (just "automatic updates on/off") ----
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function loadSettings() {
-  try { return Object.assign({ autoUpdate: true, recordTrack: true }, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
-  catch (e) { return { autoUpdate: true, recordTrack: true }; }
+  try { return Object.assign({ autoUpdate: true, recordTrack: false, radar: false }, JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
+  catch (e) { return { autoUpdate: true, recordTrack: false, radar: false }; }
 }
 function saveSettings(s) { try { fs.writeFileSync(settingsFile(), JSON.stringify(s)); } catch (e) {} }
 let settings;
@@ -91,8 +91,9 @@ function loadBoard() {
 let baseUA = '';
 function tagUserAgent() {
   const portable = process.env.PORTABLE_EXECUTABLE_DIR ? '; portable' : '';
-  const track = settings.recordTrack === false ? '; track-off' : '';
-  const ua = baseUA + ' vSWAF-Desktop/' + app.getVersion() + ' (auto-' + (settings.autoUpdate ? 'on' : 'off') + portable + track + ')';
+  const track = settings.recordTrack !== true ? '; track-off' : '';   // off unless turned on in Settings
+  const radar = settings.radar !== true ? '; radar-off' : '';         // off unless turned on in Settings
+  const ua = baseUA + ' vSWAF-Desktop/' + app.getVersion() + ' (auto-' + (settings.autoUpdate ? 'on' : 'off') + portable + track + radar + ')';
   app.userAgentFallback = ua;                 // used by every frame, also Google's inner frames
   if (win) win.webContents.setUserAgent(ua);
 }
@@ -111,6 +112,8 @@ function handleCommand(url) {
     settings.recordTrack = cmd === 'track-on'; saveSettings(settings);
     sim.setRecord(settings.recordTrack);
     tagUserAgent();
+  } else if (cmd.indexOf('radar-') === 0) {
+    radarCommand(cmd, url);
   } else if (cmd === 'check') {
     if (app.isPackaged) checkNow(true);
   } else if (cmd === 'sim-target') {
@@ -119,6 +122,79 @@ function handleCommand(url) {
       const q = new URL(url).searchParams, pt = (v) => { const p = String(v || '').split(',').map(Number); return p.length === 2 && p.every(isFinite) ? p : null; };
       sim.setTarget({ key: q.get('k') || '', dest: pt(q.get('d')), dep: pt(q.get('s')) });
     } catch (e) {}
+  }
+}
+
+// ---- VATSIM Radar (vatsim-radar.com) inside the app ----
+// The page shows it on its own VATSIM Radar tab: the page sends where its box is, and the site is laid over that box
+// in its own view. It keeps its own sign-in (VATSIM, Navigraph) between restarts. Settings → VATSIM Radar turns it off.
+const RADAR_URL = 'https://vatsim-radar.com/';
+const RADAR_PART = 'persist:vatsim-radar';
+let radarView = null, radarShown = false;
+function isRadarLogin(url) {
+  try {
+    const h = new URL(url).hostname;
+    return /(^|\.)vatsim-radar\.com$/.test(h) || /(^|\.)vatsim\.net$/.test(h) || /(^|\.)navigraph\.com$/.test(h) || /(^|\.)discord(app)?\.com$/.test(h);
+  } catch (e) { return false; }
+}
+function radarPopups(wc) {
+  // Sign-in windows (VATSIM, Navigraph) open as small app windows with the same session; other links open in the browser.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isRadarLogin(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 960, height: 820, autoHideMenuBar: true, title: 'VATSIM Radar',
+      icon: path.join(__dirname, 'build', 'icon.png'), webPreferences: { partition: RADAR_PART, contextIsolation: true, nodeIntegration: false, sandbox: true } } };
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('did-create-window', (w) => radarPopups(w.webContents));
+}
+function makeRadar() {
+  if (radarView) return radarView;
+  radarView = new WebContentsView({ webPreferences: { partition: RADAR_PART, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  radarView.setBackgroundColor('#0B0F14');
+  radarPopups(radarView.webContents);
+  radarView.webContents.loadURL(RADAR_URL).catch(() => {});
+  win.contentView.addChildView(radarView);
+  radarView.setVisible(false);
+  return radarView;
+}
+function radarHide() { radarShown = false; if (radarView) radarView.setVisible(false); }
+function radarDestroy() {
+  radarShown = false; if (!radarView) return;
+  try { win.contentView.removeChildView(radarView); } catch (e) {}
+  try { radarView.webContents.close(); } catch (e) {}
+  radarView = null;
+}
+function radarCommand(cmd, url) {
+  if (!win || win.isDestroyed()) return;
+  let q; try { q = new URL(url).searchParams; } catch (e) { q = new URLSearchParams(); }
+  if (cmd === 'radar-on' || cmd === 'radar-off') {
+    settings.radar = cmd === 'radar-on'; saveSettings(settings); tagUserAgent();
+    if (!settings.radar) radarDestroy();
+    return;
+  }
+  if (settings.radar !== true) return;
+  if (cmd === 'radar-hide') return radarHide();
+  if (cmd === 'radar-show') {
+    // The box is measured in the page (CSS pixels, inside Google's frame). Scale by the zoom and line it up with the
+    // bottom-right of the window, where the page's frame ends.
+    const n = (k) => Number(q.get(k)) || 0, z = win.webContents.getZoomFactor(), [cw, ch] = win.getContentSize();
+    const offX = Math.max(0, cw - n('iw') * z), offY = Math.max(0, ch - n('ih') * z);
+    const b = { x: Math.round(offX + n('x') * z), y: Math.round(offY + n('y') * z), width: Math.round(n('w') * z), height: Math.round(n('h') * z) };
+    if (b.width < 50 || b.height < 50) return radarHide();
+    const v = makeRadar(); v.setBounds(b); v.setVisible(true); radarShown = true;
+    return;
+  }
+  const wc = radarView && radarView.webContents;
+  if (cmd === 'radar-back' && wc) { if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); }
+  else if (cmd === 'radar-reload' && wc) wc.reload();
+  else if (cmd === 'radar-home' && wc) wc.loadURL(RADAR_URL).catch(() => {});
+  else if (cmd === 'radar-browser') shell.openExternal(wc ? wc.getURL() || RADAR_URL : RADAR_URL);
+  else if (cmd === 'radar-window') {
+    // Its own window, e.g. for a second screen. Same session, so the sign-in carries over.
+    const w = new BrowserWindow({ width: 1280, height: 860, autoHideMenuBar: true, title: 'VATSIM Radar', backgroundColor: '#0B0F14',
+      icon: path.join(__dirname, 'build', 'icon.png'), webPreferences: { partition: RADAR_PART, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    radarPopups(w.webContents);
+    w.loadURL(wc ? wc.getURL() || RADAR_URL : RADAR_URL).catch(() => {});
   }
 }
 
@@ -206,6 +282,10 @@ function createWindow() {
   win.webContents.on('did-finish-load', hideBarEverywhere);
   win.webContents.on('did-frame-finish-load', hideBarEverywhere);
 
+  // The board itself reloads or goes offline: hide the radar until the page asks for it again.
+  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) radarHide(); });
+  win.on('enter-full-screen', () => { if (radarShown) radarHide(); });
+
   // No internet: show the offline page with a Retry button.
   win.webContents.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
     if (isMainFrame && code !== -3) showOffline('net');
@@ -246,7 +326,7 @@ function createWindow() {
   watchUntilReady();
   checkForUpdates();
   try { sim.file = path.join(app.getPath('userData'), 'flight.json'); sim.load(); } catch (e) {}
-  try { sim.setRecord(settings.recordTrack !== false); } catch (e) {}
+  try { sim.setRecord(settings.recordTrack === true); } catch (e) {}
   try { sim.start(); } catch (e) {}
   setInterval(pushSim, 1000);
 }
