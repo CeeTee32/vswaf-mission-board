@@ -155,6 +155,12 @@ class SimLink {
   }
 
   // A condition must hold for `secs` seconds in a row before it counts.
+  // Forget the unfinished flight (MSFS stopped mid-flight and the pilot logged it by hand or put it back to Planned)
+  discard() {
+    if (this.flight.done) return;
+    this.flight = newFlight(); this.timers = {}; this.touch = null; this.restored = false; this.save(true);
+  }
+
   held(name, cond, secs) {
     if (!cond) { delete this.timers[name]; return false; }
     if (!this.timers[name]) this.timers[name] = Date.now();

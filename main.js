@@ -112,6 +112,9 @@ function handleCommand(url) {
     settings.recordTrack = cmd === 'track-on'; saveSettings(settings);
     sim.setRecord(settings.recordTrack);
     tagUserAgent();
+  } else if (cmd === 'sim-discard') {
+    // The page put the booking back to Planned or logged it by hand after MSFS stopped mid-flight: forget that flight
+    sim.discard();
   } else if (cmd.indexOf('radar-') === 0) {
     radarCommand(cmd, url);
   } else if (cmd === 'check') {
