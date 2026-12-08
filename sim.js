@@ -69,15 +69,38 @@ class SimLink {
     this.lastData = 0; this.touch = null; this.fresh = true; this.settle = Date.now();
     this.apts = []; this.aptBuf = []; this.aptAsked = 0;   // airports MSFS has loaded around the aircraft
     this.recordTrack = false;                                // Settings → Record flight track (off by default)
+    this.logFile = null; this.logN = 0; this.logGround = 0;
     this.load();
   }
+
+  // ---- Flight log for troubleshooting: what the app saw (phases, jumps, connection, on block checks) ----
+  // A plain text file next to flight.json (vswaf-flight-log.txt), at most about 300 KB; Settings → Open flight log.
+  log(msg) {
+    if (!this.logFile) return;
+    try {
+      const line = new Date().toISOString().slice(0, 19).replace('T', ' ') + 'Z  ' + msg + '\n';
+      fs.appendFileSync(this.logFile, line);
+      if (++this.logN % 50 === 0) this.trimLog();
+    } catch (e) {}
+  }
+  // Keep the last 5 flights (each starts with a ===== line), and never more than about 300 KB.
+  trimLog() {
+    try {
+      let t = fs.readFileSync(this.logFile, 'utf8'); const mark = '===== NEW FLIGHT', starts = [];
+      for (let i = t.indexOf(mark); i >= 0; i = t.indexOf(mark, i + 1)) starts.push(t.lastIndexOf('\n', i) + 1);
+      if (starts.length > 5) t = t.slice(starts[starts.length - 5]);
+      if (t.length > 300000) t = t.slice(t.indexOf('\n', t.length - 150000) + 1);
+      fs.writeFileSync(this.logFile, t);
+    } catch (e) {}
+  }
+  pos(t) { return t ? t.lat.toFixed(4) + ',' + t.lon.toFixed(4) + (this.aptAt([t.lat, t.lon]) ? ' (' + this.aptAt([t.lat, t.lon]) + ')' : '') : '-'; }
 
   load() {
     if (!this.file) return;
     try {
       const s = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (!s || !s.flight || Date.now() - Number(s.savedAt || 0) > KEEP_MS) { try { fs.unlinkSync(this.file); } catch (e) {} return; }   // too old: delete it
-      if (s.flight.phase > 0 || s.flight.done) { this.flight = Object.assign(newFlight(), s.flight); this.restored = true; }
+      if (s.flight.phase > 0 || s.flight.done) { this.flight = Object.assign(newFlight(), s.flight); this.restored = true; this.log('App started: saved flight restored, phase ' + PHASES[this.flight.phase] + (this.flight.done ? ' (on block)' : '')); }
       if (s.last && s.last.done) this.last = s.last;
     } catch (e) { /* no saved flight */ }
   }
@@ -106,6 +129,7 @@ class SimLink {
     this.connecting = true;
     SC.open('vSWAF Mission Board', SC.Protocol.KittyHawk).then(({ recvOpen, handle }) => {
       this.connecting = false; this.handle = handle; this.connected = true; this.error = '';
+      this.log('MSFS connected' + (this.flying() ? ' (flight in progress, phase ' + PHASES[this.flight.phase] + ')' : ''));
       this.simName = String((recvOpen && recvOpen.applicationName) || 'MSFS');
       this.lastData = Date.now(); this.fresh = true; this.settle = Date.now();
       VARS.forEach(([name, unit, kind]) => {
@@ -144,6 +168,7 @@ class SimLink {
 
   drop() {
     try { if (this.handle) this.handle.close(); } catch (e) {}
+    if (this.connected) this.log('MSFS lost: no data for 15 s' + (this.flying() ? ' (flight in progress, phase ' + PHASES[this.flight.phase] + ')' : ''));
     this.handle = null; this.connected = false; this.t = null; this.connecting = false;
   }
 
@@ -158,6 +183,7 @@ class SimLink {
   // Forget the unfinished flight (MSFS stopped mid-flight and the pilot logged it by hand or put it back to Planned)
   discard() {
     if (this.flight.done) return;
+    this.log('Flight forgotten by the page (logged by hand or back to Planned)');
     this.flight = newFlight(); this.timers = {}; this.touch = null; this.restored = false; this.save(true);
   }
 
@@ -170,6 +196,12 @@ class SimLink {
   go(phase, now) {
     const f = this.flight;
     if (phase <= f.phase && phase !== 6) return;
+    if (f.phase === 0 && phase > 0) {   // a new flight starts: a clear header, so the latest flight is easy to find at the bottom
+      this.log('');
+      this.log('===== NEW FLIGHT' + (this.target && this.target.key ? ' · ' + this.target.key : '') + ' · ' + (this.t ? this.pos(this.t) : '') + ' =====');
+      this.logStops = 0;
+    }
+    this.log('Phase ' + PHASES[f.phase] + ' -> ' + PHASES[phase] + '  at ' + this.pos(this.t) + (this.t ? '  gs ' + Math.round(this.t.gs) + ' kt, alt ' + Math.round(this.t.alt) + ' ft' : ''));
     f.phase = phase;
     if (!f.times[phase]) f.times[phase] = now.toISOString();
     this.save(true);
@@ -185,7 +217,9 @@ class SimLink {
     // After take-off the flight is kept (slew, skipped taxi, a moved aircraft) so it can still end on block.
     if (prev && nm([prev.lat, prev.lon], [t.lat, t.lon]) > 3) {
       this.settle = Date.now(); this.fresh = true;
-      if (!f.done && f.phase > 0 && !f.airborneAt) { this.flight = newFlight(); this.timers = {}; this.touch = null; this.save(true); }
+      const reset = !f.done && f.phase > 0 && !f.airborneAt;
+      this.log('Position jump ' + nm([prev.lat, prev.lon], [t.lat, t.lon]).toFixed(1) + ' nm: ' + this.pos(prev) + ' -> ' + this.pos(t) + (reset ? '  (before take-off: flight forgotten)' : f.phase > 0 && !f.done ? '  (flight kept)' : ''));
+      if (reset) { this.flight = newFlight(); this.timers = {}; this.touch = null; this.save(true); }
       return;
     }
     if (Date.now() - this.settle < 20000) return;   // still loading: wait 20 s before reading anything
@@ -194,6 +228,7 @@ class SimLink {
       this.restored = false;
       const far = f.lastPos && nm([t.lat, t.lon], f.lastPos) > 50;
       if (!(far && t.onGround && t.gs < 1)) { f.lastPos = [t.lat, t.lon]; return; }
+      this.log('Saved flight dropped: the aircraft is parked more than 50 nm away (' + this.pos(t) + ')');
       this.last = null; this.flight = newFlight(); this.timers = {};       // parked somewhere else: a new flight
     }
     this.restored = false;
@@ -206,7 +241,7 @@ class SimLink {
       return;
     }
     if (f.done) {                                  // on block: a new flight starts when we taxi again
-      if (t.onGround && this.held('newTaxi', t.gs > 3, 5)) { this.last = f; this.flight = newFlight(); this.timers = {}; this.update(t); }
+      if (t.onGround && this.held('newTaxi', t.gs > 3, 5)) { this.log('Taxiing again after on block: new flight'); this.last = f; this.flight = newFlight(); this.timers = {}; this.update(t); }
       return;
     }
     f.lastPos = [t.lat, t.lon];
@@ -239,6 +274,7 @@ class SimLink {
         f.landing = { fpm: this.touch.fpm, g: Math.round(t.g * 100) / 100, gs: Math.round(t.gs), hdg: t.hdg != null ? Math.round(t.hdg) : null, at: now.toISOString() };
         this.rec(t, now, true);
         f.landedAt = now.toISOString(); f.tdPos = [t.lat, t.lon]; f.landApt = this.aptAt(f.tdPos); this.askAirports();
+        this.log('Touchdown ' + this.touch.fpm + ' fpm, ' + Math.round(t.gs) + ' kt at ' + this.pos(t));
         this.go(6, now);
       }
     }
@@ -252,9 +288,13 @@ class SimLink {
 
     if (t.onGround && f.landedAt) {
       if (f.phase < 7 && this.held('slow', t.gs < 40, 3)) this.go(7, now);
+      if (t.gs < 3 && Date.now() - this.logGround > 15000 && (this.logStops = (this.logStops || 0) + 1) <= 30) {         // stopped after landing: what on block is waiting for
+        this.logGround = Date.now();
+        this.log('Stopped after landing: gs ' + t.gs.toFixed(1) + ' kt, parking brake ' + (t.brake ? 'ON' : 'off') + ', engines ' + (t.engines ? 'RUNNING' : 'off') + ', phase ' + PHASES[f.phase] + ' at ' + this.pos(t));
+      }
       if (f.phase === 7 && this.held('block', t.gs < 1 && t.brake && !t.engines, 5)) {
         f.onAt = now.toISOString(); f.endPos = [t.lat, t.lon]; this.rec(t, now, true); f.landApt = this.aptAt(f.endPos) || f.landApt || '';
-        f.done = true; this.go(8, now); this.save(true);
+        f.done = true; this.go(8, now); this.save(true); this.log('On block at ' + this.pos(t));
       }
       return;
     }

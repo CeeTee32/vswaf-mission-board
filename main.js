@@ -112,6 +112,9 @@ function handleCommand(url) {
     settings.recordTrack = cmd === 'track-on'; saveSettings(settings);
     sim.setRecord(settings.recordTrack);
     tagUserAgent();
+  } else if (cmd === 'open-log') {
+    // Settings → Open flight log: the troubleshooting log in Notepad (send it to an admin if a flight went wrong)
+    if (sim.logFile) { try { if (!fs.existsSync(sim.logFile)) fs.writeFileSync(sim.logFile, ''); } catch (e) {} shell.openPath(sim.logFile); }
   } else if (cmd === 'sim-discard') {
     // The page put the booking back to Planned or logged it by hand after MSFS stopped mid-flight: forget that flight
     sim.discard();
@@ -328,6 +331,7 @@ function createWindow() {
   loadBoard();
   watchUntilReady();
   checkForUpdates();
+  try { sim.logFile = path.join(app.getPath('userData'), 'vswaf-flight-log.txt'); sim.log('App ' + app.getVersion() + ' started'); } catch (e) {}
   try { sim.file = path.join(app.getPath('userData'), 'flight.json'); sim.load(); } catch (e) {}
   try { sim.setRecord(settings.recordTrack === true); } catch (e) {}
   try { sim.start(); } catch (e) {}
