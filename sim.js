@@ -224,6 +224,13 @@ class SimLink {
     }
     if (Date.now() - this.settle < 20000) return;   // still loading: wait 20 s before reading anything
     f = this.flight;
+    // A flight that stopped in the air (MSFS crashed or was closed) can't carry on from the ground: when MSFS is back
+    // and the aircraft stands parked, that flight is over. The page can still log it by hand or put it back to Planned.
+    if (this.fresh && f.phase > 0 && !f.done && f.airborneAt && !f.landedAt && t.onGround && t.gs < 1) {
+      this.log('Saved flight dropped: it stopped in the air (' + PHASES[f.phase] + ') and the aircraft is now parked at ' + this.pos(t));
+      this.flight = newFlight(); this.timers = {}; this.touch = null; this.restored = false; this.save(true);
+      f = this.flight;
+    }
     if (this.fresh && this.restored && f.phase > 0 && !f.done) {   // a saved flight: carry on where it was
       this.restored = false;
       const far = f.lastPos && nm([t.lat, t.lon], f.lastPos) > 50;
