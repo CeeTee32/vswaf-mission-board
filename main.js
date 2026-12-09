@@ -136,7 +136,7 @@ function handleCommand(url) {
 // in its own view. It keeps its own sign-in (VATSIM, Navigraph) between restarts. Settings → VATSIM Radar turns it off.
 const RADAR_URL = 'https://vatsim-radar.com/';
 const RADAR_PART = 'persist:vatsim-radar';
-let radarView = null, radarShown = false;
+let radarView = null, radarShown = false, radarFull = false, radarBox = null;
 function isRadarLogin(url) {
   try {
     const h = new URL(url).hostname;
@@ -158,12 +158,24 @@ function makeRadar() {
   radarView = new WebContentsView({ webPreferences: { partition: RADAR_PART, contextIsolation: true, nodeIntegration: false, sandbox: true } });
   radarView.setBackgroundColor('#0B0F14');
   radarPopups(radarView.webContents);
+  // The site's own full-screen button: the radar fills the whole window in full screen, and goes back to its box after
+  radarView.webContents.on('enter-html-full-screen', () => { radarFull = true; win.setFullScreen(true); setTimeout(radarFit, 60); });
+  radarView.webContents.on('leave-html-full-screen', () => { radarFull = false; win.setFullScreen(false); setTimeout(radarFit, 60); });
   radarView.webContents.loadURL(RADAR_URL).catch(() => {});
   win.contentView.addChildView(radarView);
   radarView.setVisible(false);
   return radarView;
 }
-function radarHide() { radarShown = false; if (radarView) radarView.setVisible(false); }
+function radarFit() {
+  if (!radarView || !win || win.isDestroyed()) return;
+  if (radarFull) { const [cw, ch] = win.getContentSize(); radarView.setBounds({ x: 0, y: 0, width: cw, height: ch }); radarView.setVisible(true); }
+  else if (radarBox && radarShown) radarView.setBounds(radarBox);
+}
+function radarHide() {
+  radarShown = false; if (!radarView) return;
+  if (radarFull) { radarFull = false; try { radarView.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true).catch(() => {}); } catch (e) {} win.setFullScreen(false); }
+  radarView.setVisible(false);
+}
 function radarDestroy() {
   radarShown = false; if (!radarView) return;
   try { win.contentView.removeChildView(radarView); } catch (e) {}
@@ -183,11 +195,15 @@ function radarCommand(cmd, url) {
   if (cmd === 'radar-show') {
     // The box is measured in the page (CSS pixels, inside Google's frame). Scale by the zoom and line it up with the
     // bottom-right of the window, where the page's frame ends.
-    const n = (k) => Number(q.get(k)) || 0, z = win.webContents.getZoomFactor(), [cw, ch] = win.getContentSize();
+    // Scale from page pixels to window pixels: Google's frame spans the full window width, so the ratio of the two
+    // widths covers both the zoom and the Windows display scaling.
+    const n = (k) => Number(q.get(k)) || 0, [cw, ch] = win.getContentSize(), z = n('iw') > 0 ? cw / n('iw') : win.webContents.getZoomFactor();
     const offX = Math.max(0, cw - n('iw') * z), offY = Math.max(0, ch - n('ih') * z);
     const b = { x: Math.round(offX + n('x') * z), y: Math.round(offY + n('y') * z), width: Math.round(n('w') * z), height: Math.round(n('h') * z) };
     if (b.width < 50 || b.height < 50) return radarHide();
-    const v = makeRadar(); v.setBounds(b); v.setVisible(true); radarShown = true;
+    const v = makeRadar(); radarBox = b; radarShown = true;
+    if (!radarFull) v.setBounds(b);
+    v.setVisible(true);
     return;
   }
   const wc = radarView && radarView.webContents;
@@ -290,7 +306,7 @@ function createWindow() {
 
   // The board itself reloads or goes offline: hide the radar until the page asks for it again.
   win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) radarHide(); });
-  win.on('enter-full-screen', () => { if (radarShown) radarHide(); });
+  win.on('resize', () => { if (radarFull) radarFit(); });
 
   // No internet: show the offline page with a Retry button.
   win.webContents.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
